@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1,viewport-fit=cover">
+<title>Canto en vivo</title>
+<style>
+:root{color-scheme:dark;--bg:#101119;--panel:#191c27;--border:#303442;--muted:#9da6b7;--accent:#bbf76b;--text:#f5f7fa;--size:42px}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px system-ui,sans-serif}button,input,textarea,select{font:inherit}button,select,input,textarea{border:1px solid var(--border);background:#232735;color:var(--text);border-radius:9px;padding:11px 13px}button{cursor:pointer;font-weight:600}button:hover{border-color:var(--accent)}button:disabled{opacity:.4;cursor:not-allowed}.primary{background:var(--accent);color:#18200c;border-color:var(--accent)}header{padding:21px 28px;display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--border)}h1,h2,p{margin:0}h1{font-size:23px}h2{font-size:17px}.tag{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px}.dot{width:9px;height:9px;border-radius:50%;background:#768091}.dot.live{background:var(--accent);box-shadow:0 0 11px var(--accent)}.dot.error{background:#ff9292}.layout{display:grid;grid-template-columns:340px minmax(0,1fr);min-height:calc(100dvh - 70px)}aside{border-right:1px solid var(--border);padding:20px;display:flex;flex-direction:column;gap:17px;background:#141620}label{display:block;font-size:13px;color:var(--muted);margin-bottom:7px}input:not([type=range]),textarea,select{width:100%}textarea{min-height:200px;resize:vertical;line-height:1.5}input:focus,textarea:focus,select:focus{outline:2px solid #86b649;outline-offset:1px}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.row>*{flex:1}.note{font-size:12px;line-height:1.55;color:var(--muted)}.debug{background:#101119;border:1px solid var(--border);padding:12px;border-radius:9px;min-height:85px;overflow-wrap:anywhere}.debug p{font-size:13px;margin-top:7px;line-height:1.5}.errorText{color:#ffaeae}.stageArea{display:flex;flex-direction:column;min-width:0}.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:15px 22px;border-bottom:1px solid var(--border)}.toolbar label{margin:0;display:flex;align-items:center;gap:7px}.toolbar input{width:105px;accent-color:var(--accent)}.spacer{flex:1}.stage{flex:1;min-height:440px;display:grid;align-content:center;gap:22px;text-align:center;padding:30px clamp(15px,4vw,68px);overflow:auto}.stage .songTitle{color:var(--muted);font-size:14px;letter-spacing:.02em}.lyric{line-height:1.22;font-size:var(--size);font-weight:650;overflow-wrap:anywhere}.past{color:#737b8e;opacity:.75;font-size:calc(var(--size)*.7)}.current{color:var(--accent);font-size:calc(var(--size)*1.1)}.next{color:#f5f7fa}.later{color:#9ca5b7;font-size:calc(var(--size)*.8)}.all{display:none;text-align:left;line-height:1.6;font-size:calc(var(--size)*.75);white-space:pre-wrap;overflow-wrap:anywhere;max-width:1000px;margin:auto;width:100%}.static{align-content:start}.static .sequence{display:none}.static .all{display:block}.sequence{display:flex;flex-direction:column;gap:21px}.foot{padding:14px 22px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:13px}.progress{height:4px;background:#333646;flex:1;min-width:100px;border-radius:8px;overflow:hidden}.progress span{height:100%;display:block;background:var(--accent);transition:width .2s}.stageArea:fullscreen{background:var(--bg);width:100%;height:100%;overflow:hidden}.stageArea:fullscreen .stage{overflow:auto;min-height:0}.stageArea:fullscreen .toolbar,.stageArea:fullscreen .foot{opacity:.35}.stageArea:fullscreen .toolbar:hover,.stageArea:fullscreen .foot:hover{opacity:1}.stageArea:fullscreen .toolbar{justify-content:center}.stageArea:fullscreen .songTitle{font-size:18px}@media(max-width:760px){.layout{grid-template-columns:1fr}aside{border-right:0;border-bottom:1px solid var(--border)}header{padding:16px}.stage{min-height:450px}:root{--size:32px}.toolbar{padding:10px}.foot{padding:10px}}
+
+html{overflow-wrap:anywhere}body{height:100dvh;display:flex;flex-direction:column}header{padding:12px 20px}.layout{flex:1;min-height:0}aside,.stageArea{min-height:0;overflow:auto}.stage{min-height:0;align-content:safe center;gap:12px;padding:16px 3vw}.sequence{gap:clamp(8px,1.7vh,18px)}.lyric{font-size:min(var(--size),6.4dvh);line-height:1.15}.current{font-size:min(calc(var(--size)*1.08),7dvh)}.later{font-size:min(calc(var(--size)*.87),5.6dvh)}.past{font-size:min(calc(var(--size)*.8),5dvh);color:#c3cbda;opacity:1}.toolbar{padding:9px;gap:6px}.toolbar button,button{min-height:44px;padding:9px}.static{align-content:start}.stageArea:fullscreen .toolbar,.stageArea:fullscreen .foot{opacity:1}.stageArea:fullscreen .stage{background:#090a10}#edit{display:none}.foot{padding:10px}.stageArea:fullscreen .lyric{font-size:min(var(--size),6.6dvh)}.stageArea:fullscreen .past{font-size:min(var(--size),5dvh)}
+@media(max-width:960px),(max-height:510px){
+.layout{display:flex;flex-direction:column}aside{display:none;min-height:0;flex:none;height:100%;overflow:auto}aside.open{display:flex}aside.open+.stageArea{display:none}#edit{display:block}header{padding:6px 10px;gap:6px}h1{font-size:16px}.tag{font-size:11px}.stageArea{flex:1}.toolbar{order:3;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:6px 8px max(8px,env(safe-area-inset-bottom));gap:5px}.toolbar button{font-size:13px;padding:5px 2px;line-height:1.15}.spacer,.foot span:last-child{display:none}.toolbar label{grid-column:1/-1;justify-content:center;font-size:12px}.toolbar input{width:60%}.stage{padding:10px 4vw}.sequence{gap:1.65dvh}.foot{font-size:12px;padding:6px 12px}.lyric,.stageArea:fullscreen .lyric{font-size:min(var(--size),5.4dvh)}.past,.later,.stageArea:fullscreen .past{font-size:min(calc(var(--size)*.84),4.5dvh)}input,textarea,select{font-size:16px}.stage .songTitle{font-size:12px}.row{flex-shrink:0}textarea{min-height:160px}}
+@media(max-height:510px) and (orientation:landscape){.stageArea{display:grid;grid-template-columns:1fr 155px;grid-template-rows:1fr auto}.toolbar{grid-column:2;grid-row:1/3;grid-template-columns:1fr 1fr;overflow:auto}.toolbar button{font-size:12px}.stage{grid-column:1;grid-row:1;padding:6px;gap:4px}.foot{grid-column:1}.sequence{gap:5px}.stage .songTitle{display:none}.lyric,.stageArea:fullscreen .lyric{font-size:min(var(--size),9dvh)}.past,.later,.stageArea:fullscreen .past{font-size:min(var(--size),7dvh)}}
+
+aside>*{flex:none;min-width:0;max-width:100%}.trial{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}.trial input{min-width:0;padding:9px}.trial button{padding-inline:14px}.debug{height:auto;max-height:175px;overflow:auto;overflow-wrap:anywhere}.debug p{white-space:normal;word-break:break-word}.stageArea .stage .sequence .lyric{color:#f7f8ff;font-size:min(var(--size),6dvh);font-weight:600;opacity:1;line-height:1.18}.lyric:empty{display:none}.stage{grid-template-columns:minmax(0,1fr)}.sequence{gap:1.55dvh}.stageArea .stage .sequence{min-width:0}.stageArea .stage.static{align-content:start}.row>button{min-width:0}
+@media(max-width:960px){.stageArea .stage .sequence .lyric{font-size:min(var(--size),4.7dvh)}.layout>aside.open{display:block}.layout>aside.open>*{margin-bottom:15px}.toolbar{grid-template-columns:repeat(3,minmax(0,1fr))}.toolbar label{grid-row:3}.toolbar button{min-width:0}.toolbar label input{min-width:0}.stage{min-height:0}}
+@media(max-height:510px) and (orientation:landscape){.stageArea .stage .sequence .lyric{font-size:min(var(--size),9dvh)}.toolbar{grid-template-columns:1fr 1fr}.toolbar label{grid-row:4}.toolbar input{min-width:0}}
+
+body{height:100vh;height:100dvh;padding-inline:env(safe-area-inset-left,0px) env(safe-area-inset-right,0px)}
+header{flex-shrink:0;padding-top:max(12px,env(safe-area-inset-top,0px))}
+@media(max-width:960px),(max-height:510px){
+header{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1px 10px;padding:38px 14px 9px;padding-top:max(38px,calc(env(safe-area-inset-top,0px) + 7px))}
+header .tag{grid-column:1;grid-row:2;font-size:12px}#edit{grid-column:2;grid-row:1/3}
+.toolbar{padding-bottom:max(18px,env(safe-area-inset-bottom,0px))}
+.stage{align-content:start;padding:18px 14px;gap:16px}.sequence{gap:clamp(10px,2vh,22px)}
+.stageArea .stage .sequence .lyric{font-size:min(var(--size),6vw);line-height:1.27}
+}
+@media(max-height:510px) and (orientation:landscape){header{padding-top:max(8px,env(safe-area-inset-top,0px))}.sequence{gap:5px}.stage{padding:6px}.stageArea .stage .sequence .lyric{font-size:min(var(--size),8vh)}}
+#fallback{font-size:14px;color:#ffe3a7;line-height:1.45;background:#30281f;padding:12px;border-radius:10px}
+body:not(.ready) .toolbar,body:not(.ready) #edit,body:not(.ready) .foot,body:not(.ready) aside{display:none}
+body:not(.ready) .layout{display:flex;flex-direction:column}
+#voiceMessage{order:2;flex:none;margin:4px 10px;padding:9px 12px;background:#242b37;color:#fff;border-radius:9px;font-size:14px;max-height:22vh;overflow:auto;overflow-wrap:anywhere}#voiceMessage.warn{background:#432c22;color:#ffdfbc}@media(max-height:510px) and (orientation:landscape){#voiceMessage{grid-column:1;grid-row:3}.stageArea{grid-template-rows:minmax(0,1fr) auto auto}}
+</style>
+</head>
+<body>
+<header><h1>Canto en vivo</h1><div class="tag" aria-live="polite"><i class="dot" id="dot"></i><span id="status">Micrófono apagado</span></div><button id="edit">Editar letra</button></header>
+<main class="layout">
+<aside>
+<h2>Canción</h2>
+<div><label for="title">Título</label><input id="title" placeholder="Nombre de la canción" value="Prueba de seguimiento"></div>
+<div><label for="lyrics">Letra · un verso por línea</label><textarea id="lyrics" spellcheck="false">Comienza un nuevo día
+El cielo empieza a brillar
+Caminamos todos juntos
+Nada nos puede parar
+
+Cantamos con alegría
+La música nos hace volar
+Seguimos nuestro camino
+Hasta volver a empezar</textarea></div>
+<button id="load" class="primary">Cargar letra</button>
+<div><label for="lang">Idioma de reconocimiento</label><select id="lang"><option value="es-CO">Español (Colombia)</option><option value="es-ES">Español (España)</option><option value="en-US">Inglés</option><option value="pt-BR">Portugués</option></select></div>
+<div class="row"><button id="start" class="primary">Activar micrófono</button><button id="stop" disabled>Detener</button></div>
+<p class="note">Una activación por sesión. Si se corta la escucha, pulsa Activar de nuevo. Chrome puede enviar el audio al servicio de reconocimiento por Internet. Este archivo no guarda grabaciones. Autoriza el micrófono al iniciar.</p>
+<div class="debug"><label>Últimas palabras detectadas</label><p id="heard">—</p><p id="match" class="note">Sin coincidencias todavía.</p></div>
+<div><label for="simulation">Prueba sin micrófono</label><div class="trial"><input id="simulation" placeholder="Escribe parte de un verso"><button id="simulate">Probar</button></div><p class="note" style="margin-top:6px">Sirve para comprobar la alineación sin depender de Chrome.</p></div>
+<p class="note errorText" id="error" role="alert"></p>
+</aside>
+<section class="stageArea" id="stageArea">
+<div id="voiceMessage" role="status" aria-live="polite" hidden></div><div class="toolbar">
+<button id="previous" title="Flecha izquierda">← Anterior</button><button id="next" title="Flecha derecha">Siguiente →</button><button id="reset">Inicio</button><button id="mode" aria-pressed="false">Letra completa</button>
+<span class="spacer"></span><label>Texto <input type="range" id="font" min="22" max="100" value="42"></label><button id="stageMic">Activar micrófono</button><button id="full">Pantalla completa</button>
+</div>
+<div class="stage" id="stage">
+<p class="songTitle" id="songTitle">Prueba de seguimiento</p><p id="fallback">Este visor no inició los controles. En Descargas, selecciona este archivo y elige «Abrir con» → Chrome. Si no aparece Chrome, usa la página web cuando esté publicada.</p>
+<div class="sequence"><p class="lyric past" id="past">Comienza un nuevo día</p><p class="lyric current" id="current">El cielo empieza a brillar</p><p class="lyric next" id="upcoming">Caminamos todos juntos</p><p class="lyric later" id="later">Nada nos puede parar</p><p class="lyric later" id="more">Cantamos con alegría</p><p class="lyric later" id="last">La música nos hace volar</p></div>
+<div class="all" id="all"></div>
+</div>
+<div class="foot"><span id="count">Verso 1</span><div class="progress"><span id="bar"></span></div><span>← / → manual · F ampliar</span></div>
+</section>
+</main>
+<script>
+'use strict';
+// Motor de coincidencia, independiente de la interfaz y del reconocimiento.
+function words(s){return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9\s]/g,' ').trim().split(/\s+/).filter(Boolean)}
+function editDistance(a,b){let row=Array.from({length:b.length+1},(_,i)=>i);for(let i=1;i<=a.length;i++){let cur=[i];for(let j=1;j<=b.length;j++)cur[j]=Math.min(cur[j-1]+1,row[j]+1,row[j-1]+(a[i-1]===b[j-1]?0:1));row=cur}return row[b.length]}
+function similarity(a,b){if(a===b)return 1;if(Math.min(a.length,b.length)<4)return 0;const d=editDistance(a,b);return d===1?.78:d===2&&Math.min(a.length,b.length)>=7?.65:0}
+function findMatch(spoken,reference,current){
+ const t=words(spoken).slice(-12);if(t.length<2)return null;
+ const candidates=[];
+ reference.forEach((line,index)=>{
+  let best=null;
+  for(let n=2;n<=Math.min(t.length,line.length,9);n++){
+   const tail=t.slice(-n);
+   for(let start=0;start<=line.length-n;start++){
+    const scores=tail.map((w,k)=>similarity(w,line[start+k]));
+    const exact=scores.filter(s=>s===1).length;
+    const ratio=scores.reduce((a,b)=>a+b,0)/n;
+    if(ratio<.82||exact<2||scores[n-1]<.65)continue;
+    const base=ratio*.65+Math.min(n/5,1)*.23+Math.min(n/line.length,1)*.12;
+    const distance=Math.abs(index-current);
+    const rank=base-Math.min(distance,12)*.009+(index===current+1?.015:0);
+    if(!best||rank>best.rank)best={index,rank,base,n,ratio};
+   }
+  }
+  if(best)candidates.push(best);
+ });
+ candidates.sort((a,b)=>b.rank-a.rank);
+ const first=candidates[0];if(!first||first.base<.78)return null;
+ const tied=candidates.find(c=>c.index!==first.index&&Math.abs(c.base-first.base)<.018&&Math.abs(c.index-current)===Math.abs(first.index-current));
+ if(tied && first.index!==current && first.index!==current+1)return null;
+ // Un salto distante necesita evidencias más fuertes que la progresión natural.
+ if(Math.abs(first.index-current)>2&&(first.n<3||first.base<.87))return null;
+ return first;
+}
+const $=id=>document.getElementById(id);
+let confirmed=false;let lines=[],reference=[],position=0,title='',staticMode=false,desired=false,recognition=null,lastInput='',restartTimer=null;
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+function status(msg,kind=''){$('status').textContent=msg;$('dot').className='dot '+kind}
+function load(){const source=$('lyrics').value.trim();if(!source){$('error').textContent='Pega una letra antes de cargar.';return}lines=source.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);reference=lines.map(words);title=$('title').value.trim()||'Sin título';position=0;confirmed=false;lastInput='';$('all').textContent=source;$('error').textContent='';$('match').textContent='Letra cargada.';render();closeEdit()}
+function render(){if(!staticMode)$('stage').scrollTop=0;const val=i=>lines[i]||'';$('songTitle').textContent=title;$('past').textContent=val(position);$('current').textContent=val(position+1);$('upcoming').textContent=val(position+2);$('later').textContent=val(position+3);$('more').textContent=val(position+4);$('last').textContent=val(position+5);$('count').textContent='Verso '+(position+1)+' de '+lines.length;$('bar').style.width=((position+1)/Math.max(1,lines.length)*100)+'%';$('previous').disabled=position===0;$('next').disabled=position>=lines.length-1}
+function move(i){confirmed=false;position=Math.max(0,Math.min(lines.length-1,i));render()}
+function handle(text,simulate=false){text=text.trim();if(!text)return;$('heard').textContent=text.split(/\s+/).slice(-16).join(' ').slice(-180);const key=words(text).slice(-12).join(' ');if(!simulate&&key===lastInput)return;if(!simulate)lastInput=key;const m=findMatch(text,reference,position);if(!m){$('match').textContent='Sin coincidencia suficiente. Manteniendo posición.';return}if(!staticMode){if(position!==m.index)move(m.index);if(simulate)closeEdit();$('match').textContent='Coincidencia: verso '+(m.index+1)+' · '+Math.round(m.base*100)+'% de similitud (estimada).'}else $('match').textContent='Coincidencia: verso '+(m.index+1)+' · modo estático, sin movimiento.'}
+let timer;
+function notice(msg,warn=false){
+ const el=$('voiceMessage');el.textContent=msg;el.hidden=!msg;el.className=warn?'warn':'';
+ $('error').textContent=warn?msg:'';
+}
+function setButtons(){
+ $('start').disabled=desired;$('stop').disabled=!desired;$('stageMic').disabled=false;
+ $('stageMic').textContent=desired?'Detener micrófono':'Activar micrófono';
+}
+function stop(){
+ clearTimeout(timer);desired=false;const r=recognition;recognition=null;
+ if(r)try{r.abort()}catch{}
+ setButtons();status('Micrófono apagado');notice('');
+}
+function fail(code){
+ stop();
+ const messages={
+ unsupported:'Este visor no tiene reconocimiento de voz. Abre el archivo con Chrome. Si sigue igual, prueba la versión web por HTTPS.',
+ 'not-allowed':'Acceso denegado. Revisa el permiso de micrófono de Chrome en Android y el del sitio. Si abriste una descarga, prueba desde HTTPS.',
+ 'service-not-allowed':'El navegador bloqueó el servicio de voz. Prueba Chrome directamente desde una página HTTPS.',
+ 'audio-capture':'No se pudo captar audio. Comprueba el permiso y cierra otras aplicaciones que usen el micrófono.',
+ network:'El servicio de voz no responde. Comprueba Internet e inténtalo otra vez.',
+ 'no-speech':'No se detectó voz. Pulsa Activar y habla cerca del micrófono.',
+ 'language-not-supported':'Cambia el idioma en Editar letra y vuelve a activar.',
+ timeout:'El navegador no respondió. Revisa si hay una solicitud de permiso pendiente. Si estás en un visor, abre la página en Chrome.',
+ ended:'La sesión de voz terminó. Pulsa Activar para reanudarla.'
+ };
+ status('Voz inactiva','error');notice((messages[code]||'No se pudo iniciar el reconocimiento.')+' ('+code+')',true)
+}
+function start(){
+ if(desired)return;
+ if(!SR)return fail('unsupported');
+ desired=true;lastInput='';setButtons();status('Iniciando…');notice('Solicitando acceso al micrófono…');
+ try{
+ const r=new SR();recognition=r;r.lang=$('lang').value;r.continuous=true;r.interimResults=true;r.maxAlternatives=1;
+ const active=()=>recognition===r&&desired;
+ function live(msg){if(active()){clearTimeout(timer);status('Escuchando','live');notice(msg)}}
+ r.onstart=()=>live('Escuchando · canta o lee un verso');
+ r.onaudiostart=()=>live('Micrófono activo · esperando voz');
+ r.onspeechstart=()=>live('Voz detectada…');
+ r.onresult=e=>{if(!active())return;let parts=[];for(let k=Math.max(0,e.results.length-3);k<e.results.length;k++)parts.push(e.results[k][0].transcript);const text=parts.join(' ');handle(text);live('Se escuchó «'+text.slice(-60)+'»')};
+ r.onerror=e=>{if(active())fail(e.error)};
+ r.onend=()=>{if(active())fail('ended')};
+ timer=setTimeout(()=>{if(active())fail('timeout')},15000);r.start()
+ }catch(e){fail(e.name==='NotAllowedError'?'not-allowed':e.name)}
+}
+function toggleStatic(){staticMode=!staticMode;$('stage').classList.toggle('static',staticMode);$('mode').setAttribute('aria-pressed',String(staticMode));$('mode').textContent=staticMode?'Modo karaoke':'Letra completa'}
+async function full(){try{if(document.fullscreenElement)await document.exitFullscreen();else await $('stageArea').requestFullscreen()}catch(e){$('error').textContent='No se pudo activar pantalla completa: '+e.message}}
+$('load').onclick=load;$('start').onclick=start;$('stop').onclick=stop;$('previous').onclick=()=>move(position-1);$('next').onclick=()=>move(position+1);$('reset').onclick=()=>{lastInput='';move(0)};$('mode').onclick=toggleStatic;$('full').onclick=full;$('stageMic').onclick=()=>desired?stop():start();$('font').oninput=e=>document.documentElement.style.setProperty('--size',e.target.value+'px');
+$('simulate').onclick=()=>handle($('simulation').value,true);$('simulation').onkeydown=e=>{if(e.key==='Enter')handle(e.target.value,true)};$('lang').onchange=()=>{if(desired)stop()};
+document.addEventListener('keydown',e=>{if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName))return;if(e.key==='ArrowLeft'||e.key==='ArrowUp'){e.preventDefault();move(position-1)}if(e.key==='ArrowRight'||e.key==='ArrowDown'){e.preventDefault();move(position+1)}if(e.key.toLowerCase()==='f')full()});
+document.addEventListener('fullscreenchange',()=>$('full').textContent=document.fullscreenElement?'Salir de pantalla completa':'Pantalla completa');
+window.addEventListener('pagehide',stop);
+
+const panel=document.querySelector('aside');
+function closeEdit(){panel.classList.remove('open');$('edit').textContent='Editar letra'}
+$('edit').onclick=()=>{if(panel.classList.toggle('open'))$('edit').textContent='Volver';else closeEdit()};
+if(innerWidth<=960){$('font').value=innerWidth<500?26:32;$('font').oninput({target:$('font')})}
+load();setButtons();document.body.classList.add('ready');$('fallback').hidden=true;if(!SR)fail('unsupported');
+</script>
+</body>
+</html>
+
