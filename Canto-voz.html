@@ -31,6 +31,9 @@ header .tag{grid-column:1;grid-row:2;font-size:12px}#edit{grid-column:2;grid-row
 body:not(.ready) .toolbar,body:not(.ready) #edit,body:not(.ready) .foot,body:not(.ready) aside{display:none}
 body:not(.ready) .layout{display:flex;flex-direction:column}
 #voiceMessage{order:2;flex:none;margin:4px 10px;padding:9px 12px;background:#242b37;color:#fff;border-radius:9px;font-size:14px;max-height:22vh;overflow:auto;overflow-wrap:anywhere}#voiceMessage.warn{background:#432c22;color:#ffdfbc}@media(max-height:510px) and (orientation:landscape){#voiceMessage{grid-column:1;grid-row:3}.stageArea{grid-template-rows:minmax(0,1fr) auto auto}}
+.sequence{position:relative;overflow:clip;overflow-anchor:none}
+.stage:not(.static){align-content:start}
+@media(prefers-reduced-motion:reduce){.progress span{transition:none}}
 </style>
 </head>
 <body>
@@ -107,9 +110,48 @@ const $=id=>document.getElementById(id);
 let confirmed=false;let lines=[],reference=[],position=0,title='',staticMode=false,desired=false,recognition=null,lastInput='',restartTimer=null;
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 function status(msg,kind=''){$('status').textContent=msg;$('dot').className='dot '+kind}
-function load(){const source=$('lyrics').value.trim();if(!source){$('error').textContent='Pega una letra antes de cargar.';return}lines=source.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);reference=lines.map(words);title=$('title').value.trim()||'Sin título';position=0;confirmed=false;lastInput='';$('all').textContent=source;$('error').textContent='';$('match').textContent='Letra cargada.';render();closeEdit()}
+function load(){settle();const source=$('lyrics').value.trim();if(!source){$('error').textContent='Pega una letra antes de cargar.';return}lines=source.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);reference=lines.map(words);title=$('title').value.trim()||'Sin título';position=0;confirmed=false;lastInput='';$('all').textContent=source;$('error').textContent='';$('match').textContent='Letra cargada.';render();closeEdit()}
 function render(){if(!staticMode)$('stage').scrollTop=0;const val=i=>lines[i]||'';$('songTitle').textContent=title;$('past').textContent=val(position);$('current').textContent=val(position+1);$('upcoming').textContent=val(position+2);$('later').textContent=val(position+3);$('more').textContent=val(position+4);$('last').textContent=val(position+5);$('count').textContent='Verso '+(position+1)+' de '+lines.length;$('bar').style.width=((position+1)/Math.max(1,lines.length)*100)+'%';$('previous').disabled=position===0;$('next').disabled=position>=lines.length-1}
-function move(i){confirmed=false;position=Math.max(0,Math.min(lines.length-1,i));render()}
+const track=document.querySelector('.sequence');
+let motion=[];
+function settle(){
+ for(const a of motion)a.cancel();
+ motion=[];
+ track.querySelectorAll('.outgoing').forEach(el=>el.remove());
+}
+function move(i){
+ const from=position,to=Math.max(0,Math.min(lines.length-1,i));
+ if(to===from)return;
+ const step=to-from, rows=Array.from(track.querySelectorAll('.lyric:not(.outgoing)'));
+ const smooth=!staticMode&&track.offsetWidth&&track.animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
+ const before=smooth?rows.map(el=>({rect:el.getBoundingClientRect(),text:el.textContent,opacity:getComputedStyle(el).opacity})):[];
+ settle();
+ position=to;render();
+ if(!smooth)return;
+ const after=rows.map(el=>el.getBoundingClientRect());
+ const duration=Math.abs(step)===1?520:400;
+ const distance=Math.sign(step)*Math.min(90,after[0].height+16);
+ function glide(el,start,end){
+  const animation=el.animate([start,end],{duration,easing:'cubic-bezier(.22,.72,.24,1)'});
+  motion.push(animation);
+  return animation;
+ }
+ rows.forEach((el,j)=>{
+  if(!el.textContent)return;
+  const prev=before[j+step];
+  const dy=prev?.text?prev.rect.top-after[j].top:distance;
+  glide(el,{transform:'translateY('+dy+'px)',opacity:prev?.text?prev.opacity:0},{transform:'translateY(0)',opacity:1});
+ });
+ const box=track.getBoundingClientRect();
+ before.forEach(({rect,text,opacity},j)=>{
+  if(!text||(j-step>=0&&j-step<rows.length))return;
+  const ghost=rows[j].cloneNode(false);
+  ghost.removeAttribute('id');ghost.classList.add('outgoing');ghost.setAttribute('aria-hidden','true');ghost.textContent=text;
+  Object.assign(ghost.style,{position:'absolute',pointerEvents:'none',top:(rect.top-box.top)+'px',left:'0',width:'100%'});
+  track.appendChild(ghost);
+  glide(ghost,{opacity,transform:'translateY(0)'},{opacity:0,transform:'translateY('+(-distance)+'px)'}).onfinish=()=>ghost.remove();
+ });
+}
 function handle(text,simulate=false){text=text.trim();if(!text)return;$('heard').textContent=text.split(/\s+/).slice(-16).join(' ').slice(-180);const key=words(text).slice(-12).join(' ');if(!simulate&&key===lastInput)return;if(!simulate)lastInput=key;const m=findMatch(text,reference,position);if(!m){$('match').textContent='Sin coincidencia suficiente. Manteniendo posición.';return}if(!staticMode){if(position!==m.index)move(m.index);if(simulate)closeEdit();$('match').textContent='Coincidencia: verso '+(m.index+1)+' · '+Math.round(m.base*100)+'% de similitud (estimada).'}else $('match').textContent='Coincidencia: verso '+(m.index+1)+' · modo estático, sin movimiento.'}
 let timer;
 function notice(msg,warn=false){
@@ -157,7 +199,7 @@ function start(){
  timer=setTimeout(()=>{if(active())fail('timeout')},15000);r.start()
  }catch(e){fail(e.name==='NotAllowedError'?'not-allowed':e.name)}
 }
-function toggleStatic(){staticMode=!staticMode;$('stage').classList.toggle('static',staticMode);$('mode').setAttribute('aria-pressed',String(staticMode));$('mode').textContent=staticMode?'Modo karaoke':'Letra completa'}
+function toggleStatic(){settle();staticMode=!staticMode;$('stage').classList.toggle('static',staticMode);$('mode').setAttribute('aria-pressed',String(staticMode));$('mode').textContent=staticMode?'Modo karaoke':'Letra completa'}
 async function full(){try{if(document.fullscreenElement)await document.exitFullscreen();else await $('stageArea').requestFullscreen()}catch(e){$('error').textContent='No se pudo activar pantalla completa: '+e.message}}
 $('load').onclick=load;$('start').onclick=start;$('stop').onclick=stop;$('previous').onclick=()=>move(position-1);$('next').onclick=()=>move(position+1);$('reset').onclick=()=>{lastInput='';move(0)};$('mode').onclick=toggleStatic;$('full').onclick=full;$('stageMic').onclick=()=>desired?stop():start();$('font').oninput=e=>document.documentElement.style.setProperty('--size',e.target.value+'px');
 $('simulate').onclick=()=>handle($('simulation').value,true);$('simulation').onkeydown=e=>{if(e.key==='Enter')handle(e.target.value,true)};$('lang').onchange=()=>{if(desired)stop()};
