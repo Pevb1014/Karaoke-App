@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1,viewport-fit=cover">
 <title>Canto en vivo</title>
+<link rel="manifest" href="./manifest.webmanifest"><meta name="theme-color" content="#101119"><link rel="apple-touch-icon" href="./icon-192.png">
 <style>
 :root{color-scheme:dark;--bg:#101119;--panel:#191c27;--border:#303442;--muted:#9da6b7;--accent:#bbf76b;--text:#f5f7fa;--size:42px}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px system-ui,sans-serif}button,input,textarea,select{font:inherit}button,select,input,textarea{border:1px solid var(--border);background:#232735;color:var(--text);border-radius:9px;padding:11px 13px}button{cursor:pointer;font-weight:600}button:hover{border-color:var(--accent)}button:disabled{opacity:.4;cursor:not-allowed}.primary{background:var(--accent);color:#18200c;border-color:var(--accent)}header{padding:21px 28px;display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--border)}h1,h2,p{margin:0}h1{font-size:23px}h2{font-size:17px}.tag{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px}.dot{width:9px;height:9px;border-radius:50%;background:#768091}.dot.live{background:var(--accent);box-shadow:0 0 11px var(--accent)}.dot.error{background:#ff9292}.layout{display:grid;grid-template-columns:340px minmax(0,1fr);min-height:calc(100dvh - 70px)}aside{border-right:1px solid var(--border);padding:20px;display:flex;flex-direction:column;gap:17px;background:#141620}label{display:block;font-size:13px;color:var(--muted);margin-bottom:7px}input:not([type=range]),textarea,select{width:100%}textarea{min-height:200px;resize:vertical;line-height:1.5}input:focus,textarea:focus,select:focus{outline:2px solid #86b649;outline-offset:1px}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.row>*{flex:1}.note{font-size:12px;line-height:1.55;color:var(--muted)}.debug{background:#101119;border:1px solid var(--border);padding:12px;border-radius:9px;min-height:85px;overflow-wrap:anywhere}.debug p{font-size:13px;margin-top:7px;line-height:1.5}.errorText{color:#ffaeae}.stageArea{display:flex;flex-direction:column;min-width:0}.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:15px 22px;border-bottom:1px solid var(--border)}.toolbar label{margin:0;display:flex;align-items:center;gap:7px}.toolbar input{width:105px;accent-color:var(--accent)}.spacer{flex:1}.stage{flex:1;min-height:440px;display:grid;align-content:center;gap:22px;text-align:center;padding:30px clamp(15px,4vw,68px);overflow:auto}.stage .songTitle{color:var(--muted);font-size:14px;letter-spacing:.02em}.lyric{line-height:1.22;font-size:var(--size);font-weight:650;overflow-wrap:anywhere}.past{color:#737b8e;opacity:.75;font-size:calc(var(--size)*.7)}.current{color:var(--accent);font-size:calc(var(--size)*1.1)}.next{color:#f5f7fa}.later{color:#9ca5b7;font-size:calc(var(--size)*.8)}.all{display:none;text-align:left;line-height:1.6;font-size:calc(var(--size)*.75);white-space:pre-wrap;overflow-wrap:anywhere;max-width:1000px;margin:auto;width:100%}.static{align-content:start}.static .sequence{display:none}.static .all{display:block}.sequence{display:flex;flex-direction:column;gap:21px}.foot{padding:14px 22px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:13px}.progress{height:4px;background:#333646;flex:1;min-width:100px;border-radius:8px;overflow:hidden}.progress span{height:100%;display:block;background:var(--accent);transition:width .2s}.stageArea:fullscreen{background:var(--bg);width:100%;height:100%;overflow:hidden}.stageArea:fullscreen .stage{overflow:auto;min-height:0}.stageArea:fullscreen .toolbar,.stageArea:fullscreen .foot{opacity:.35}.stageArea:fullscreen .toolbar:hover,.stageArea:fullscreen .foot:hover{opacity:1}.stageArea:fullscreen .toolbar{justify-content:center}.stageArea:fullscreen .songTitle{font-size:18px}@media(max-width:760px){.layout{grid-template-columns:1fr}aside{border-right:0;border-bottom:1px solid var(--border)}header{padding:16px}.stage{min-height:450px}:root{--size:32px}.toolbar{padding:10px}.foot{padding:10px}}
@@ -36,6 +37,7 @@ body:not(.ready) .layout{display:flex;flex-direction:column}
 @media(prefers-reduced-motion:reduce){.progress span{transition:none}}
 #cuePanel{order:1;flex:none;background:#171c26;padding:8px 12px;border-block:1px solid #353c4c}#cuePanel[hidden],#cuePanel [hidden]{display:none}#cueHint{font-size:13px;color:#c4cedc;margin:4px 0}#cuePanel button,#cuePanel select{font-size:14px;min-width:0;width:auto;padding:8px}#cuePanel .row>*{flex:auto}.foot #cueToggle{min-height:36px;padding:6px 12px;color:var(--accent)}.foot .progress{min-width:30px}
 @media(max-height:510px) and (orientation:landscape){.stageArea{grid-template-rows:minmax(0,1fr) auto auto auto}#cuePanel{grid-column:1;grid-row:4}#cuePanel button,#cuePanel select{font-size:12px;padding:4px;min-height:36px}#cueHint{font-size:11px}}
+#offlinePanel{display:grid;gap:9px;border:1px solid var(--border);border-radius:10px;padding:12px}#offlinePanel [hidden]{display:none!important}#offlinePanel button{font-size:13px;min-height:40px;padding:8px}#offlineBadge{font-size:11px;color:var(--muted);white-space:nowrap}#offlineBadge.offline{color:#bbf76b}#offlineBadge.test{color:#ffd88a}.foot{gap:8px}#savedSongs{min-width:0} @media(max-width:960px){#offlineBadge{font-size:10px}.foot{gap:5px}.foot .progress{min-width:20px}}
 </style>
 </head>
 <body>
@@ -53,8 +55,8 @@ Cantamos con alegría
 La música nos hace volar
 Seguimos nuestro camino
 Hasta volver a empezar</textarea></div>
-<button id="load" class="primary">Cargar letra</button>
-<div><label for="engine">Reconocimiento de voz</label><select id="engine"><option value="browser">Navegador</option><option value="local">Whisper local · ensayo en vivo</option><option value="phones">Fonético experimental · español</option></select><p class="note" id="engineInfo"></p><div id="phoneTest" hidden><label for="phoneAudio">Probar grabación local (primeros 12 segundos)</label><input type="file" id="phoneAudio" accept="audio/*"><button id="phoneRun" disabled>Analizar audio</button><p class="note">Prepara el modelo primero. No se sube el archivo.</p></div></div><div><label for="lang">Idioma de reconocimiento</label><select id="lang"><option value="es-CO">Español (Colombia)</option><option value="es-ES">Español (España)</option><option value="en-US">Inglés</option><option value="pt-BR">Portugués</option></select></div>
+<button id="load" class="primary">Cargar letra</button><div><label for="savedSongs">Canciones guardadas en este dispositivo</label><select id="savedSongs"><option value="">Elegir canción</option></select></div>
+<div><label for="engine">Reconocimiento de voz</label><select id="engine"><option value="browser">Navegador</option><option value="local">Whisper local · ensayo en vivo</option><option value="phones">Fonético experimental · español</option></select><p class="note" id="engineInfo"></p><div id="phoneTest" hidden><label for="phoneAudio">Probar grabación local (primeros 12 segundos)</label><input type="file" id="phoneAudio" accept="audio/*"><button id="phoneRun" disabled>Analizar audio</button><p class="note">Prepara el modelo primero. No se sube el archivo.</p></div></div><section id="offlinePanel" aria-label="Sin conexión"><h2>Sin conexión</h2><p id="offlineDetail" class="note" aria-live="polite">Comprobando almacenamiento…</p><div class="row"><button id="keepOffline">Guardar en dispositivo</button><button id="installApp" hidden>Instalar app</button></div><button id="testOffline" disabled>Comprobar sin red</button><p class="note" id="testHint">Prepara el motor local conectado a Wi-Fi. La prueba bloquea las descargas de la app durante cinco minutos. No uses el reconocimiento del navegador en esa prueba.</p></section><div><label for="lang">Idioma de reconocimiento</label><select id="lang"><option value="es-CO">Español (Colombia)</option><option value="es-ES">Español (España)</option><option value="en-US">Inglés</option><option value="pt-BR">Portugués</option></select></div>
 <div class="row"><button id="start" class="primary">Activar micrófono</button><button id="stop" disabled>Detener</button></div>
 <p class="note" id="browserInfo">Una activación por sesión. Si se corta la escucha, pulsa Activar de nuevo. Chrome puede enviar el audio al servicio de reconocimiento por Internet. Este archivo no guarda grabaciones. Autoriza el micrófono al iniciar.</p>
 <div class="debug"><label>Últimas palabras detectadas</label><p id="heard">—</p><p id="match" class="note">Sin coincidencias todavía.</p></div>
@@ -71,45 +73,10 @@ Hasta volver a empezar</textarea></div>
 <div class="sequence"><p class="lyric past" id="past">Comienza un nuevo día</p><p class="lyric current" id="current">El cielo empieza a brillar</p><p class="lyric next" id="upcoming">Caminamos todos juntos</p><p class="lyric later" id="later">Nada nos puede parar</p><p class="lyric later" id="more">Cantamos con alegría</p><p class="lyric later" id="last">La música nos hace volar</p></div>
 <div class="all" id="all"></div>
 </div>
-<div id="cuePanel" hidden><div class="row"><button id="recordCue">Marcar ensayo</button><button id="tapCue" class="primary" hidden>Marcar siguiente</button><button id="playCue" class="primary">Reproducir</button><select id="rate" aria-label="Velocidad de reproducción"><option value=".8">80%</option><option value=".9">90%</option><option value="1" selected>100%</option><option value="1.1">110%</option><option value="1.2">120%</option></select><button id="shareCue" hidden>Copiar tiempos</button><button id="exitCue" hidden>Detener</button></div><p id="cueHint"></p></div><div class="foot"><button id="cueToggle">Ensayo</button><span id="count">Verso 1</span><div class="progress"><span id="bar"></span></div><span>← / → manual · F ampliar</span></div>
+<div id="cuePanel" hidden><div class="row"><button id="recordCue">Marcar ensayo</button><button id="tapCue" class="primary" hidden>Marcar siguiente</button><button id="playCue" class="primary">Reproducir</button><select id="rate" aria-label="Velocidad de reproducción"><option value=".8">80%</option><option value=".9">90%</option><option value="1" selected>100%</option><option value="1.1">110%</option><option value="1.2">120%</option></select><button id="shareCue" hidden>Copiar tiempos</button><button id="exitCue" hidden>Detener</button></div><p id="cueHint"></p></div><div class="foot"><button id="cueToggle">Ensayo</button><span id="offlineBadge" aria-live="polite">En línea</span><span id="count">Verso 1</span><div class="progress"><span id="bar"></span></div><span>← / → manual · F ampliar</span></div>
 </section>
 </main>
-<script id="workerCode" type="text/plain">
-(async()=>{
-try{
- const {pipeline,env,AutoModelForCTC,AutoFeatureExtractor}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1');
- env.allowLocalModels=false;env.backends.onnx.wasm.numThreads=1;
- const progress_callback=p=>{if(p.status==='progress'&&p.total)postMessage({loading:p.file.split('/').pop()+' '+Math.round(p.progress)+'%'})};
- let model;
- if(PHONETIC){
- const name='onnx-community/wav2vec2-lv-60-espeak-cv-ft-ONNX';
- const response=await fetch('https://huggingface.co/'+name+'/resolve/main/vocab.json');
- if(!response.ok)throw Error('Vocabulario fonético no disponible ('+response.status+')');
- const vocab=await response.json(),labels=Object.fromEntries(Object.entries(vocab).map(([k,v])=>[v,k]));
- const extractor=await AutoFeatureExtractor.from_pretrained(name);
- const acoustic=await AutoModelForCTC.from_pretrained(name,{device:'wasm',dtype:'q8',progress_callback});
- model=async(audio)=>{
- const features=await extractor(audio);
- const {logits}=await acoustic(features);
- const width=logits.dims[logits.dims.length-1],values=logits.data;
- let prev=-1;const phones=[];
- for(let t=0;t<values.length;t+=width){
- let id=0;for(let j=1;j<width;j++)if(values[t+j]>values[t+id])id=j;
- if(id!==prev&&id!==0&&labels[id]&&!labels[id].startsWith('<'))phones.push(labels[id]);
- prev=id;
- }
- logits.dispose?.();return {text:phones.join(' ')};
- };
- }else model=await pipeline('automatic-speech-recognition','onnx-community/whisper-tiny',{device:'wasm',dtype:'q8',progress_callback});
- self.onmessage=async({data})=>{
- try{const out=await model(data.audio,PHONETIC?{}:{language:data.language,task:'transcribe',max_new_tokens:48});postMessage({id:data.id,text:out.text.trim()})}
- catch(e){postMessage({error:e.message})}
- };
- if(PHONETIC){postMessage({loading:'Comprobando inferencia…'});await model(new Float32Array(16000),{})}
- postMessage({ready:true})
-}catch(e){postMessage({error:e.message})}
-})();
-</script>
+
 <script>
 'use strict';
 // Motor de coincidencia, independiente de la interfaz y del reconocimiento.
@@ -220,6 +187,82 @@ function findMatch(spoken,reference,current){
  return hits[0]||null;
 }
 const $=id=>document.getElementById(id);
+
+let initialized=false,testMode=false,pwaReady=false,installPrompt=null;
+const SNAP='canto-offline-snapshot-v1',LIB='canto-song-library-v1',MODELS='canto-models-v1';
+function readStore(key,fallback){try{return JSON.parse(localStorage.getItem(key))??fallback}catch{return fallback}}
+function putStore(key,value){try{localStorage.setItem(key,JSON.stringify(value));return true}catch{return false}}
+function getSongs(){const list=readStore(LIB,[]);return Array.isArray(list)?list.filter(s=>s&&typeof s.title==='string'&&typeof s.lyrics==='string'):[]}
+function fillSongs(){
+ const select=$('savedSongs');select.replaceChildren(new Option('Elegir canción',''));
+ getSongs().forEach((s,i)=>select.add(new Option(s.title,String(i))));
+}
+function rememberSong(){
+ const list=getSongs(),song={title,lyrics:lines.join('\n')};
+ if(!list.some(s=>s.title===song.title&&s.lyrics===song.lyrics)){if(!putStore(LIB,[...list,song]))notice('Almacenamiento lleno o no disponible. Conserva una copia de la letra.',true)}
+ fillSongs();
+}
+function saveCurrent(){
+ if(!initialized)return;
+ if(!putStore(SNAP,{title,lyrics:lines.join('\n'),position,staticMode,engine:$('engine').value,lang:$('lang').value,font:$('font').value})){
+ $('offlineDetail').textContent='No se pudo guardar el estado de la canción. Conserva una copia.';
+ }
+}
+$('savedSongs').onchange=()=>{
+ const s=getSongs()[Number($('savedSongs').value)];if($('savedSongs').value===''||!s)return;
+ $('title').value=s.title;$('lyrics').value=s.lyrics;load();
+};
+function sendSW(type='CANTO_STATUS'){
+ return new Promise(resolve=>{
+ const ctrl=navigator.serviceWorker?.controller;
+ if(!ctrl)return resolve({ok:false});
+ const channel=new MessageChannel(),timer=setTimeout(()=>{channel.port1.close();resolve({ok:false})},3000);
+ channel.port1.onmessage=e=>{clearTimeout(timer);channel.port1.close();resolve(e.data)};
+ ctrl.postMessage({type},[channel.port2]);
+ });
+}
+function showOffline(){
+ const badge=$('offlineBadge'),net=!navigator.onLine;
+ badge.textContent=testMode?'Prueba sin red':net?'Sin red':'En línea';badge.className=testMode?'test':net?'offline':'';
+ const modes=readStore(MODELS,{});
+ const describe=(key,name)=>name+': '+(modes[key]==='verified'?'probado sin red':modes[key]==='ready'?'preparado; falta comprobar':'sin preparar');
+ $('offlineDetail').textContent=(pwaReady?'App guardada en este dispositivo. ':'App aún no disponible sin conexión. ')+describe('local','Whisper')+' · '+describe('phones','Fonético')+'. Navegador: necesita Internet.';
+ $('testOffline').textContent=testMode?'Terminar prueba sin red':'Comprobar sin red';
+ $('testOffline').disabled=!pwaReady||(!testMode&&(desired||busy||phase!=='idle'));
+ $('testHint').textContent=testMode?'Prueba activa: la app no descarga recursos. Prepara el motor local seleccionado de nuevo y comprueba que diga listo. Puedes usar el modo manual. Termina la prueba al acabar.':'Prepara los motores que necesitas con Wi-Fi. Después comprueba sin red; también puedes activar el modo avión. El navegador puede liberar espacio y eliminar datos guardados.';
+}
+async function refreshOffline(){
+ const result=await sendSW();pwaReady=!!result.shell;testMode=!!result.test;showOffline();
+}
+function markLocalReady(engine){
+ const modes=readStore(MODELS,{});
+ modes[engine]=(testMode||!navigator.onLine||modes[engine]==='verified')?'verified':'ready';
+ putStore(MODELS,modes);showOffline();
+}
+$('keepOffline').onclick=async()=>{
+ saveCurrent();rememberSong();
+ let durable=false;try{durable=!!(await navigator.storage?.persist?.())}catch{}
+ await refreshOffline();
+ notice(pwaReady?(durable?'La app y sus datos están guardados; el navegador concedió almacenamiento persistente.':'La app está guardada. El navegador podría limpiar la caché si falta espacio.'):'Aún no se ha guardado la app. Abre el enlace HTTPS con Internet.',!pwaReady);
+};
+$('testOffline').onclick=async()=>{
+ if(!testMode&&(desired||busy||phase!=='idle'))return;
+ const r=await sendSW(testMode?'CANTO_TEST_OFF':'CANTO_TEST_ON');
+ if(!r.ok){notice('No se pudo iniciar o terminar la prueba. Recarga la app.',true);return}
+ if(testMode){testMode=false;showOffline();return}
+ saveCurrent();location.reload();
+};
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;$('installApp').hidden=false});
+$('installApp').onclick=async()=>{if(!installPrompt)return;const prompt=installPrompt;installPrompt=null;await prompt.prompt();$('installApp').hidden=true};
+window.addEventListener('appinstalled',()=>{$('installApp').hidden=true;installPrompt=null});
+window.addEventListener('online',refreshOffline);window.addEventListener('offline',refreshOffline);
+async function initOffline(){
+ if(!('serviceWorker' in navigator)||!window.isSecureContext){showOffline();return}
+ navigator.serviceWorker.addEventListener('controllerchange',refreshOffline);
+ try{await navigator.serviceWorker.register('./sw.js');await refreshOffline();navigator.serviceWorker.ready.then(refreshOffline)}catch{showOffline()}
+ setInterval(refreshOffline,5000);
+}
+
 let confirmed=false;let lines=[],reference=[],position=0,title='',staticMode=false,desired=false,recognition=null,lastInput='',restartTimer=null;
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 function status(msg,kind=''){$('status').textContent=msg;$('dot').className='dot '+kind}
@@ -301,7 +344,7 @@ $('rate').onchange=()=>{
 };
 $('recordCue').onclick=recordCue;$('tapCue').onclick=markCue;$('playCue').onclick=playCue;$('exitCue').onclick=clearCue;
 $('cueToggle').onclick=()=>{$('cuePanel').hidden=!$('cuePanel').hidden;$('cueToggle').textContent=$('cuePanel').hidden?'Ensayo':'Cerrar ensayo';if($('cuePanel').hidden)clearCue()};
-function load(){if(desired||phoneClip)stop();settle();const source=$('lyrics').value.trim();if(!source){$('error').textContent='Pega una letra antes de cargar.';return}lines=source.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);reference=lines.map(words);phoneRefs=lines.map(spanishPhones);pendingPhone=null;title=$('title').value.trim()||'Sin título';position=0;confirmed=false;lastInput='';$('all').textContent=source;$('error').textContent='';$('match').textContent='Letra cargada.';render();restoreCue();closeEdit()}
+function load(){if(desired||phoneClip)stop();settle();const source=$('lyrics').value.trim();if(!source){$('error').textContent='Pega una letra antes de cargar.';return}lines=source.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);reference=lines.map(words);phoneRefs=lines.map(spanishPhones);pendingPhone=null;title=$('title').value.trim()||'Sin título';position=0;confirmed=false;lastInput='';$('all').textContent=source;$('error').textContent='';$('match').textContent='Letra cargada.';render();restoreCue();rememberSong();saveCurrent();closeEdit()}
 function render(){if(!staticMode)$('stage').scrollTop=0;const val=i=>lines[i]||'';$('songTitle').textContent=title;$('past').textContent=val(position);$('current').textContent=val(position+1);$('upcoming').textContent=val(position+2);$('later').textContent=val(position+3);$('more').textContent=val(position+4);$('last').textContent=val(position+5);$('count').textContent='Verso '+(position+1)+' de '+lines.length;$('bar').style.width=((position+1)/Math.max(1,lines.length)*100)+'%';$('previous').disabled=position===0;$('next').disabled=position>=lines.length-1}
 const track=document.querySelector('.sequence');
 let motion=[];
@@ -317,7 +360,7 @@ function move(i){
  const smooth=!staticMode&&track.offsetWidth&&track.animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
  const before=smooth?rows.map(el=>({rect:el.getBoundingClientRect(),text:el.textContent,opacity:getComputedStyle(el).opacity})):[];
  settle();
- position=to;render();
+ position=to;render();saveCurrent();
  if(!smooth)return;
  const after=rows.map(el=>el.getBoundingClientRect());
  const duration=Math.abs(step)===1?520:400;
@@ -353,7 +396,7 @@ function engineInfo(){
  $('browserInfo').hidden=local;setButtons();
  $('engineInfo').textContent=isPhone()?'Modelo acústico experimental para español. Descarga inicial de unos 318 MB. Recomendado: Wi-Fi y computador. Puede fallar con música o en móviles de poca memoria.':local?'Descarga inicial de varias decenas de MB. Usa Wi-Fi. El audio se procesa en este dispositivo y puede llevar unos segundos. Acerca el micrófono al cantante.':'Para ensayar con instrumentos puedes probar Whisper local.';
 }
-$('engine').onchange=()=>{stop();if(worker)worker.terminate();worker=null;workerEngine=null;ready=false;busy=false;engineInfo()};
+$('engine').onchange=()=>{stop();if(worker)worker.terminate();worker=null;workerEngine=null;ready=false;busy=false;engineInfo();saveCurrent()};
 function releaseAudio(){
  session++;pendingPhone=null;phoneClip=false;
  if(node){node.onaudioprocess=null;node.disconnect();node=null}
@@ -368,13 +411,13 @@ function localError(msg){
 function prepareWorker(){
  if(worker)return;
  workerEngine=$('engine').value;
- const url=URL.createObjectURL(new Blob(['const PHONETIC='+JSON.stringify(workerEngine==='phones')+';\n',$('workerCode').textContent],{type:'text/javascript'}));
- const w=worker=new Worker(url,{type:'module'});URL.revokeObjectURL(url);
+ const url=new URL('./local-engine.js',location.href);url.searchParams.set('engine',workerEngine);
+ const w=worker=new Worker(url.href,{type:'module'});
  w.onerror=e=>{if(worker===w)localError('No se pudo iniciar el motor local. Revisa la conexión o prueba Chrome en un computador.')};
  w.onmessage=({data:d})=>{
   if(worker!==w)return;
   if(d.error){localError('Error de '+engineName()+' · '+d.error);return}
-  if(d.ready){ready=true;setButtons();status(engineName()+' listo');notice('Modelo listo · activa el micrófono para empezar.');return}
+  if(d.ready){ready=true;setButtons();markLocalReady(workerEngine);status(engineName()+' listo');notice('Modelo listo · activa el micrófono para empezar.');return}
   if(d.loading){notice('Preparando '+engineName()+' · '+d.loading);return}
   busy=false;setButtons();if(d.id!==session)return;
   if(isPhone()&&(desired||phoneClip)){const test=phoneClip;phoneClip=false;setButtons();handlePhones(d.text,test);return}
@@ -385,7 +428,7 @@ function prepareWorker(){
 }
 async function localStart(){
  if(!ready){
-  closeEdit();status('Preparando '+engineName()+'…');notice('Descargando el modelo local. Al terminar, pulsa Activar micrófono.');
+  closeEdit();status('Preparando '+engineName()+'…');notice('Cargando el modelo local. Al terminar, pulsa Activar micrófono.');
   try{prepareWorker()}catch(e){localError(e.message)}return
  }
  closeEdit();const id=++session;desired=true;lastInput='';setButtons();status('Iniciando…');notice('Solicitando micrófono…');
@@ -465,6 +508,7 @@ function setButtons(){
  const label=$('engine').value!=='browser'&&!ready?'Preparar '+engineName():'Activar micrófono';
  $('phoneRun').disabled=!isPhone()||!ready||desired||busy||phoneClip;
  $('start').textContent=label;$('stageMic').textContent=desired?'Detener micrófono':label;
+ $('testOffline').disabled=!pwaReady||(!testMode&&(desired||busy||phase!=='idle'));
 }
 function stop(){
  releaseAudio();
@@ -491,6 +535,7 @@ function start(){
  if(phase==="rec"||phoneClip||busy)return;
  if(desired)return;
  if($('engine').value!=='browser')return localStart();
+ if(testMode||!navigator.onLine){notice('El reconocimiento del navegador requiere Internet. Elige Whisper o Fonético si los preparaste, o usa Ensayo/manual.',true);return}
  if(!SR)return fail('unsupported');
  desired=true;lastInput='';setButtons();status('Iniciando…');notice('Solicitando acceso al micrófono…');
  try{
@@ -506,10 +551,10 @@ function start(){
  timer=setTimeout(()=>{if(active())fail('timeout')},15000);r.start()
  }catch(e){fail(e.name==='NotAllowedError'?'not-allowed':e.name)}
 }
-function toggleStatic(){settle();staticMode=!staticMode;clearCue();$('stage').classList.toggle('static',staticMode);$('mode').setAttribute('aria-pressed',String(staticMode));$('mode').textContent=staticMode?'Modo karaoke':'Letra completa'}
+function toggleStatic(){settle();staticMode=!staticMode;clearCue();$('stage').classList.toggle('static',staticMode);$('mode').setAttribute('aria-pressed',String(staticMode));$('mode').textContent=staticMode?'Modo karaoke':'Letra completa';saveCurrent()}
 async function full(){try{if(document.fullscreenElement)await document.exitFullscreen();else await $('stageArea').requestFullscreen()}catch(e){$('error').textContent='No se pudo activar pantalla completa: '+e.message}}
-$('load').onclick=load;$('start').onclick=start;$('stop').onclick=stop;$('previous').onclick=()=>manualCue(position-1);$('next').onclick=()=>manualCue(position+1);$('reset').onclick=()=>{lastInput='';clearCue();move(0)};$('mode').onclick=toggleStatic;$('full').onclick=full;$('stageMic').onclick=()=>desired?stop():start();$('font').oninput=e=>document.documentElement.style.setProperty('--size',e.target.value+'px');
-$('simulate').onclick=()=>handle($('simulation').value,true);$('simulation').onkeydown=e=>{if(e.key==='Enter')handle(e.target.value,true)};$('lang').onchange=()=>{if(desired)stop()};
+$('load').onclick=load;$('start').onclick=start;$('stop').onclick=stop;$('previous').onclick=()=>manualCue(position-1);$('next').onclick=()=>manualCue(position+1);$('reset').onclick=()=>{lastInput='';clearCue();move(0)};$('mode').onclick=toggleStatic;$('full').onclick=full;$('stageMic').onclick=()=>desired?stop():start();$('font').oninput=e=>{document.documentElement.style.setProperty('--size',e.target.value+'px');if(initialized)saveCurrent()};
+$('simulate').onclick=()=>handle($('simulation').value,true);$('simulation').onkeydown=e=>{if(e.key==='Enter')handle(e.target.value,true)};$('lang').onchange=()=>{if(desired)stop();saveCurrent()};
 document.addEventListener('keydown',e=>{if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName))return;if(e.key==='ArrowLeft'||e.key==='ArrowUp'){e.preventDefault();manualCue(position-1)}if(e.key==='ArrowRight'||e.key==='ArrowDown'){e.preventDefault();manualCue(position+1)}if(e.key.toLowerCase()==='f')full()});
 document.addEventListener('fullscreenchange',()=>$('full').textContent=document.fullscreenElement?'Salir de pantalla completa':'Pantalla completa');
 window.addEventListener('pagehide',stop);
@@ -518,7 +563,17 @@ const panel=document.querySelector('aside');
 function closeEdit(){panel.classList.remove('open');$('edit').textContent='Editar letra'}
 $('edit').onclick=()=>{if(panel.classList.toggle('open'))$('edit').textContent='Volver';else closeEdit()};
 if(innerWidth<=960){$('font').value=innerWidth<500?26:32;$('font').oninput({target:$('font')})}
-load();if(location.hash.startsWith('#cantoCue-'))notice('Pega la misma letra del ensayo y pulsa Cargar letra para recuperar los tiempos.');setButtons();document.body.classList.add('ready');$('fallback').hidden=true;if(!SR)$('engine').value='local';engineInfo();
+const snapshot=readStore(SNAP,null);
+if(snapshot&&typeof snapshot.lyrics==='string'&&snapshot.lyrics.trim()){
+ $('title').value=snapshot.title||'Sin título';$('lyrics').value=snapshot.lyrics;
+ if(['browser','local','phones'].includes(snapshot.engine))$('engine').value=snapshot.engine;
+ if(Array.from($('lang').options).some(o=>o.value===snapshot.lang))$('lang').value=snapshot.lang;
+ if(snapshot.font){$('font').value=snapshot.font;$('font').oninput({target:$('font')})}
+}
+load();
+if(snapshot){position=Math.max(0,Math.min(lines.length-1,Math.floor(Number(snapshot.position)||0)));render();if(snapshot.staticMode)toggleStatic()}
+initialized=true;saveCurrent();initOffline();
+if(location.hash.startsWith('#cantoCue-'))notice('Pega la misma letra del ensayo y pulsa Cargar letra para recuperar los tiempos.');setButtons();document.body.classList.add('ready');$('fallback').hidden=true;if(!SR&&$('engine').value==='browser'){$('engine').value='local';saveCurrent()}engineInfo();
 </script>
 </body>
 </html>
