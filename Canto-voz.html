@@ -52,9 +52,9 @@ La música nos hace volar
 Seguimos nuestro camino
 Hasta volver a empezar</textarea></div>
 <button id="load" class="primary">Cargar letra</button>
-<div><label for="lang">Idioma de reconocimiento</label><select id="lang"><option value="es-CO">Español (Colombia)</option><option value="es-ES">Español (España)</option><option value="en-US">Inglés</option><option value="pt-BR">Portugués</option></select></div>
+<div><label for="engine">Reconocimiento de voz</label><select id="engine"><option value="browser">Navegador</option><option value="local">Whisper local · ensayo en vivo</option></select><p class="note" id="engineInfo"></p></div><div><label for="lang">Idioma de reconocimiento</label><select id="lang"><option value="es-CO">Español (Colombia)</option><option value="es-ES">Español (España)</option><option value="en-US">Inglés</option><option value="pt-BR">Portugués</option></select></div>
 <div class="row"><button id="start" class="primary">Activar micrófono</button><button id="stop" disabled>Detener</button></div>
-<p class="note">Una activación por sesión. Si se corta la escucha, pulsa Activar de nuevo. Chrome puede enviar el audio al servicio de reconocimiento por Internet. Este archivo no guarda grabaciones. Autoriza el micrófono al iniciar.</p>
+<p class="note" id="browserInfo">Una activación por sesión. Si se corta la escucha, pulsa Activar de nuevo. Chrome puede enviar el audio al servicio de reconocimiento por Internet. Este archivo no guarda grabaciones. Autoriza el micrófono al iniciar.</p>
 <div class="debug"><label>Últimas palabras detectadas</label><p id="heard">—</p><p id="match" class="note">Sin coincidencias todavía.</p></div>
 <div><label for="simulation">Prueba sin micrófono</label><div class="trial"><input id="simulation" placeholder="Escribe parte de un verso"><button id="simulate">Probar</button></div><p class="note" style="margin-top:6px">Sirve para comprobar la alineación sin depender de Chrome.</p></div>
 <p class="note errorText" id="error" role="alert"></p>
@@ -72,6 +72,20 @@ Hasta volver a empezar</textarea></div>
 <div class="foot"><span id="count">Verso 1</span><div class="progress"><span id="bar"></span></div><span>← / → manual · F ampliar</span></div>
 </section>
 </main>
+<script id="workerCode" type="text/plain">
+(async()=>{
+try{
+ const {pipeline,env}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1');
+ env.allowLocalModels=false;env.backends.onnx.wasm.numThreads=1;
+ const model=await pipeline('automatic-speech-recognition','onnx-community/whisper-tiny',{device:'wasm',dtype:'q8',progress_callback:p=>{if(p.status==='progress'&&p.total)postMessage({loading:p.file.split('/').pop()+' '+Math.round(p.progress)+'%'})}});
+ self.onmessage=async({data})=>{
+ try{const out=await model(data.audio,{language:data.language,task:'transcribe',max_new_tokens:48});postMessage({id:data.id,text:out.text.trim()})}
+ catch(e){postMessage({error:e.message})}
+ };
+ postMessage({ready:true})
+}catch(e){postMessage({error:e.message})}
+})();
+</script>
 <script>
 'use strict';
 // Motor de coincidencia, independiente de la interfaz y del reconocimiento.
@@ -163,16 +177,82 @@ function move(i){
  });
 }
 function handle(text,simulate=false){text=text.trim();if(!text)return;$('heard').textContent=text.split(/\s+/).slice(-16).join(' ').slice(-180);const key=words(text).slice(-12).join(' ');if(!simulate&&key===lastInput)return;if(!simulate)lastInput=key;const m=findMatch(text,reference,position);if(!m){$('match').textContent='Sin coincidencia suficiente. Manteniendo posición.';return}if(!staticMode){if(position!==m.index)move(m.index);if(simulate)closeEdit();$('match').textContent='Coincidencia: verso '+(m.index+1)+' · '+Math.round(m.base*100)+'% de similitud (estimada).'}else $('match').textContent='Coincidencia: verso '+(m.index+1)+' · modo estático, sin movimiento.'}
-let timer;
+let timer,session=0,stream,ctx,node,worker,ready=false,busy=false;
+function engineInfo(){
+ const local=$('engine').value==='local';
+ $('browserInfo').hidden=local;setButtons();
+ $('engineInfo').textContent=local?'Descarga inicial de varias decenas de MB. Usa Wi-Fi. El audio se procesa en este dispositivo y puede llevar unos segundos. Acerca el micrófono al cantante.':'Para ensayar con instrumentos puedes probar Whisper local.';
+}
+$('engine').onchange=()=>{stop();engineInfo()};
+function releaseAudio(){
+ session++;
+ if(node){node.onaudioprocess=null;node.disconnect();node=null}
+ if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
+ if(ctx){ctx.close().catch(()=>{});ctx=null}
+ if(worker&&!ready){worker.terminate();worker=null;busy=false}
+}
+function localError(msg){
+ if(worker)worker.terminate();worker=null;ready=false;busy=false;
+ stop();status('Whisper detenido','error');notice(msg+' Puedes usar Editar letra → Navegador o avanzar manualmente.',true)
+}
+function prepareWorker(){
+ if(worker)return;
+ const url=URL.createObjectURL(new Blob([$('workerCode').textContent],{type:'text/javascript'}));
+ const w=worker=new Worker(url,{type:'module'});URL.revokeObjectURL(url);
+ w.onerror=e=>{if(worker===w)localError('No se pudo iniciar el motor local. Revisa la conexión o prueba Chrome en un computador.')};
+ w.onmessage=({data:d})=>{
+  if(worker!==w)return;
+  if(d.error){localError('Error de Whisper · '+d.error);return}
+  if(d.ready){ready=true;setButtons();status('Whisper listo');notice('Modelo listo · activa el micrófono para empezar.');return}
+  if(d.loading){notice('Preparando Whisper · '+d.loading);return}
+  busy=false;if(!desired||d.id!==session)return;
+  if(!d.text){notice('Escuchando · sin palabras claras');return}
+  handle(d.text);notice((staticMode?'Letra completa':$('match').textContent.startsWith('Coincidencia:')?'Verso '+(position+1):'Sin coincidencia')+' · «'+d.text.slice(-65)+'»');
+ };
+}
+async function localStart(){
+ if(!ready){
+  closeEdit();status('Preparando Whisper…');notice('Descargando el modelo local. Al terminar, pulsa Activar micrófono.');
+  try{prepareWorker()}catch(e){localError(e.message)}return
+ }
+ closeEdit();const id=++session;desired=true;lastInput='';setButtons();status('Iniciando…');notice('Solicitando micrófono…');
+ try{
+ const ac=ctx=new AudioContext({sampleRate:16000});
+ await ac.resume();if(id!==session)return;
+ const mic=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:false,noiseSuppression:false,autoGainControl:true}});
+ if(id!==session){mic.getTracks().forEach(t=>t.stop());return}
+ stream=mic;mic.getAudioTracks()[0].onended=()=>{if(session===id)fail('audio-capture')};
+ const src=ac.createMediaStreamSource(mic);
+ const buffer=new Float32Array(65536);let filled=0,pending=0;
+ node=ac.createScriptProcessor(4096,1,1);
+ node.onaudioprocess=e=>{
+  if(id!==session)return;
+  const x=e.inputBuffer.getChannelData(0);
+  buffer.copyWithin(0,x.length);buffer.set(x,buffer.length-x.length);
+  pending+=x.length;filled=Math.min(buffer.length,filled+x.length);
+  if(busy||pending<32768||filled<40960)return;
+  pending=0;let sum=0;
+  for(let k=buffer.length-24576;k<buffer.length;k++)sum+=buffer[k]*buffer[k];
+  if(Math.sqrt(sum/24576)<.003){notice('Señal baja · acerca el micrófono a la voz');return}
+  busy=true;status('Whisper · escuchando','live');
+  const audio=buffer.slice(-filled);
+  worker.postMessage({audio,id,language:$('lang').value.split('-')[0]},[audio.buffer]);
+ };
+ src.connect(node);node.connect(ac.destination);status('Whisper · escuchando','live');notice('Escuchando · canta un verso…');
+ }catch(e){if(id!==session)return;if(e.name==='NotAllowedError')fail('not-allowed');else localError('No se pudo captar audio · '+e.message)}
+}
+
 function notice(msg,warn=false){
  const el=$('voiceMessage');el.textContent=msg;el.hidden=!msg;el.className=warn?'warn':'';
  $('error').textContent=warn?msg:'';
 }
 function setButtons(){
  $('start').disabled=desired;$('stop').disabled=!desired;$('stageMic').disabled=false;
- $('stageMic').textContent=desired?'Detener micrófono':'Activar micrófono';
+ const label=$('engine').value==='local'&&!ready?'Preparar Whisper':'Activar micrófono';
+ $('start').textContent=label;$('stageMic').textContent=desired?'Detener micrófono':label;
 }
 function stop(){
+ releaseAudio();
  clearTimeout(timer);desired=false;const r=recognition;recognition=null;
  if(r)try{r.abort()}catch{}
  setButtons();status('Micrófono apagado');notice('');
@@ -194,6 +274,7 @@ function fail(code){
 }
 function start(){
  if(desired)return;
+ if($('engine').value==='local')return localStart();
  if(!SR)return fail('unsupported');
  desired=true;lastInput='';setButtons();status('Iniciando…');notice('Solicitando acceso al micrófono…');
  try{
@@ -221,7 +302,7 @@ const panel=document.querySelector('aside');
 function closeEdit(){panel.classList.remove('open');$('edit').textContent='Editar letra'}
 $('edit').onclick=()=>{if(panel.classList.toggle('open'))$('edit').textContent='Volver';else closeEdit()};
 if(innerWidth<=960){$('font').value=innerWidth<500?26:32;$('font').oninput({target:$('font')})}
-load();setButtons();document.body.classList.add('ready');$('fallback').hidden=true;if(!SR)fail('unsupported');
+load();setButtons();document.body.classList.add('ready');$('fallback').hidden=true;if(!SR)$('engine').value='local';engineInfo();
 </script>
 </body>
 </html>
