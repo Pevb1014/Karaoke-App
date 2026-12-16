@@ -34,6 +34,8 @@ body:not(.ready) .layout{display:flex;flex-direction:column}
 .sequence{position:relative;overflow:clip;overflow-anchor:none}
 .stage:not(.static){align-content:start}
 @media(prefers-reduced-motion:reduce){.progress span{transition:none}}
+#cuePanel{order:1;flex:none;background:#171c26;padding:8px 12px;border-block:1px solid #353c4c}#cuePanel[hidden],#cuePanel [hidden]{display:none}#cueHint{font-size:13px;color:#c4cedc;margin:4px 0}#cuePanel button,#cuePanel select{font-size:14px;min-width:0;width:auto;padding:8px}#cuePanel .row>*{flex:auto}.foot #cueToggle{min-height:36px;padding:6px 12px;color:var(--accent)}.foot .progress{min-width:30px}
+@media(max-height:510px) and (orientation:landscape){.stageArea{grid-template-rows:minmax(0,1fr) auto auto auto}#cuePanel{grid-column:1;grid-row:4}#cuePanel button,#cuePanel select{font-size:12px;padding:4px;min-height:36px}#cueHint{font-size:11px}}
 </style>
 </head>
 <body>
@@ -69,7 +71,7 @@ Hasta volver a empezar</textarea></div>
 <div class="sequence"><p class="lyric past" id="past">Comienza un nuevo día</p><p class="lyric current" id="current">El cielo empieza a brillar</p><p class="lyric next" id="upcoming">Caminamos todos juntos</p><p class="lyric later" id="later">Nada nos puede parar</p><p class="lyric later" id="more">Cantamos con alegría</p><p class="lyric later" id="last">La música nos hace volar</p></div>
 <div class="all" id="all"></div>
 </div>
-<div class="foot"><span id="count">Verso 1</span><div class="progress"><span id="bar"></span></div><span>← / → manual · F ampliar</span></div>
+<div id="cuePanel" hidden><div class="row"><button id="recordCue">Marcar ensayo</button><button id="tapCue" class="primary" hidden>Marcar siguiente</button><button id="playCue" class="primary">Reproducir</button><select id="rate" aria-label="Velocidad de reproducción"><option value=".8">80%</option><option value=".9">90%</option><option value="1" selected>100%</option><option value="1.1">110%</option><option value="1.2">120%</option></select><button id="shareCue" hidden>Copiar tiempos</button><button id="exitCue" hidden>Detener</button></div><p id="cueHint"></p></div><div class="foot"><button id="cueToggle">Ensayo</button><span id="count">Verso 1</span><div class="progress"><span id="bar"></span></div><span>← / → manual · F ampliar</span></div>
 </section>
 </main>
 <script id="workerCode" type="text/plain">
@@ -134,7 +136,85 @@ const $=id=>document.getElementById(id);
 let confirmed=false;let lines=[],reference=[],position=0,title='',staticMode=false,desired=false,recognition=null,lastInput='',restartTimer=null;
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 function status(msg,kind=''){$('status').textContent=msg;$('dot').className='dot '+kind}
-function load(){settle();const source=$('lyrics').value.trim();if(!source){$('error').textContent='Pega una letra antes de cargar.';return}lines=source.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);reference=lines.map(words);title=$('title').value.trim()||'Sin título';position=0;confirmed=false;lastInput='';$('all').textContent=source;$('error').textContent='';$('match').textContent='Letra cargada.';render();closeEdit()}
+let timing=[],phase='idle',stamp=0,clock=null,speed=1,remaining=null;
+const now=()=>performance.now();
+function timingUI(){
+ const rec=phase==='rec',play=phase==='play',paused=phase==='pause';
+ $('recordCue').textContent=rec?'Cancelar':'Marcar ensayo';
+ $('recordCue').disabled=play||paused||staticMode||lines.length<2;
+ $('tapCue').hidden=!rec;
+ $('playCue').hidden=rec;
+ $('playCue').disabled=staticMode||!timing.length;
+ $('playCue').textContent=play?'Pausar':paused?'Reanudar':'Reproducir';
+ $('exitCue').hidden=!play&&!paused;
+ $('shareCue').hidden=rec||!timing.length||play||paused;
+ $('rate').hidden=rec||!timing.length;
+ $('cueHint').textContent=rec?'Pulsa Marcar al comenzar el siguiente verso.':play?'Avance automático · '+speed.toFixed(2)+'×':paused?'En pausa':timing.length?'Tiempos guardados para esta letra.':'Pulsa Marcar ensayo al comenzar el primer verso.';
+ $('stageMic').disabled=$('start').disabled=rec;
+ if(!rec)setButtons();
+}
+let draft=[];
+function clearCue(){
+ clearTimeout(clock);phase='idle';remaining=null;draft=[];timingUI()
+}
+function songKey(){let h=2166136261;for(const c of lines.join('\n'))h=Math.imul(h^c.charCodeAt(0),16777619);return 'cantoCue-'+(h>>>0)}
+$('shareCue').onclick=async()=>{
+ const link=location.href.split('#')[0]+'#'+songKey()+'='+timing.map(t=>Math.round(t).toString(36)).join('.');
+ try{await navigator.clipboard.writeText(link);$('cueHint').textContent='Enlace copiado. Pega la misma letra al abrirlo en otro equipo.'}catch{prompt('Copia el enlace y usa la misma letra',link)}
+};
+function restoreCue(){
+ clearCue();timing=[];speed=1;$('rate').value='1';
+ try{const t=JSON.parse(localStorage.getItem(songKey()));if(t&&Array.isArray(t.times)&&t.times.length===lines.length-1&&t.times.every(n=>Number.isFinite(n)&&n>=350))timing=t.times}catch{}
+ const prefix='#'+songKey()+'=';
+ if(location.hash.startsWith(prefix)){
+ const shared=location.hash.slice(prefix.length).split('.').map(x=>parseInt(x,36));
+ if(shared.length===lines.length-1&&shared.every(x=>x>=350&&x<=3600000)){timing=shared;$('cuePanel').hidden=false;$('cueToggle').textContent='Cerrar ensayo';history.replaceState(null,'',location.href.split('#')[0]);try{localStorage.setItem(songKey(),JSON.stringify({times:timing}))}catch{}}
+ }
+ timingUI()
+}
+function recordCue(){
+ if(phase==='rec')return clearCue();
+ if(staticMode||lines.length<2)return;
+ stop();move(0);phase='rec';draft=[];stamp=now();timingUI()
+}
+function markCue(){
+ if(phase!=='rec')return;
+ const at=now();if(at-stamp<350)return;
+ draft.push(at-stamp);stamp=at;move(position+1);
+ if(position===lines.length-1){
+ timing=draft.slice();clearCue();
+ try{localStorage.setItem(songKey(),JSON.stringify({times:timing}))}catch{}
+ $('cueHint').textContent='Ensayo listo. Pulsa Reproducir al empezar a cantar.'
+ }else timingUI()
+}
+function scheduleCue(){
+ clearTimeout(clock);
+ if(phase!=='play')return;
+ if(position>=timing.length)return clearCue();
+ remaining=remaining??timing[position];stamp=now();
+ clock=setTimeout(()=>{if(phase!=='play')return;remaining=null;move(position+1);scheduleCue()},remaining/speed);
+}
+function playCue(){
+ if(!timing.length||phase==='rec'||staticMode)return;
+ if(phase==='play'){
+ remaining=Math.max(0,remaining-(now()-stamp)*speed);clearTimeout(clock);phase='pause'
+ }else{
+ if(phase==='idle'){move(0);remaining=null}
+ phase='play';scheduleCue()
+ }
+ timingUI()
+}
+function manualCue(i){
+ if(phase==='rec'){if(i===position+1)markCue();else if(i===position-1&&position>0){draft.pop();move(i);stamp=now()}return}
+ move(i);remaining=null;scheduleCue()
+}
+$('rate').onchange=()=>{
+ if(phase==='play')remaining=Math.max(0,remaining-(now()-stamp)*speed);
+ speed=Number($('rate').value);scheduleCue();timingUI()
+};
+$('recordCue').onclick=recordCue;$('tapCue').onclick=markCue;$('playCue').onclick=playCue;$('exitCue').onclick=clearCue;
+$('cueToggle').onclick=()=>{$('cuePanel').hidden=!$('cuePanel').hidden;$('cueToggle').textContent=$('cuePanel').hidden?'Ensayo':'Cerrar ensayo';if($('cuePanel').hidden)clearCue()};
+function load(){settle();const source=$('lyrics').value.trim();if(!source){$('error').textContent='Pega una letra antes de cargar.';return}lines=source.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);reference=lines.map(words);title=$('title').value.trim()||'Sin título';position=0;confirmed=false;lastInput='';$('all').textContent=source;$('error').textContent='';$('match').textContent='Letra cargada.';render();restoreCue();closeEdit()}
 function render(){if(!staticMode)$('stage').scrollTop=0;const val=i=>lines[i]||'';$('songTitle').textContent=title;$('past').textContent=val(position);$('current').textContent=val(position+1);$('upcoming').textContent=val(position+2);$('later').textContent=val(position+3);$('more').textContent=val(position+4);$('last').textContent=val(position+5);$('count').textContent='Verso '+(position+1)+' de '+lines.length;$('bar').style.width=((position+1)/Math.max(1,lines.length)*100)+'%';$('previous').disabled=position===0;$('next').disabled=position>=lines.length-1}
 const track=document.querySelector('.sequence');
 let motion=[];
@@ -176,7 +256,7 @@ function move(i){
   glide(ghost,{opacity,transform:'translateY(0)'},{opacity:0,transform:'translateY('+(-distance)+'px)'}).onfinish=()=>ghost.remove();
  });
 }
-function handle(text,simulate=false){text=text.trim();if(!text)return;$('heard').textContent=text.split(/\s+/).slice(-16).join(' ').slice(-180);const key=words(text).slice(-12).join(' ');if(!simulate&&key===lastInput)return;if(!simulate)lastInput=key;const m=findMatch(text,reference,position);if(!m){$('match').textContent='Sin coincidencia suficiente. Manteniendo posición.';return}if(!staticMode){if(position!==m.index)move(m.index);if(simulate)closeEdit();$('match').textContent='Coincidencia: verso '+(m.index+1)+' · '+Math.round(m.base*100)+'% de similitud (estimada).'}else $('match').textContent='Coincidencia: verso '+(m.index+1)+' · modo estático, sin movimiento.'}
+function handle(text,simulate=false){text=text.trim();if(!text)return;$('heard').textContent=text.split(/\s+/).slice(-16).join(' ').slice(-180);const key=words(text).slice(-12).join(' ');if(!simulate&&key===lastInput)return;if(!simulate)lastInput=key;const m=findMatch(text,reference,position);if(!m){$('match').textContent='Sin coincidencia suficiente. Manteniendo posición.';return}if(!staticMode){if(phase==='rec'||phase==='pause')return;if(phase==='play'){if(m.index>position&&m.index<=position+2&&m.n>=2)manualCue(m.index)}else if(position!==m.index)move(m.index);if(simulate)closeEdit();$('match').textContent='Coincidencia: verso '+(m.index+1)+' · '+Math.round(m.base*100)+'% de similitud (estimada).'}else $('match').textContent='Coincidencia: verso '+(m.index+1)+' · modo estático, sin movimiento.'}
 let timer,session=0,stream,ctx,node,worker,ready=false,busy=false;
 function engineInfo(){
  const local=$('engine').value==='local';
@@ -273,6 +353,7 @@ function fail(code){
  status('Voz inactiva','error');notice((messages[code]||'No se pudo iniciar el reconocimiento.')+' ('+code+')',true)
 }
 function start(){
+ if(phase==="rec")return;
  if(desired)return;
  if($('engine').value==='local')return localStart();
  if(!SR)return fail('unsupported');
@@ -290,11 +371,11 @@ function start(){
  timer=setTimeout(()=>{if(active())fail('timeout')},15000);r.start()
  }catch(e){fail(e.name==='NotAllowedError'?'not-allowed':e.name)}
 }
-function toggleStatic(){settle();staticMode=!staticMode;$('stage').classList.toggle('static',staticMode);$('mode').setAttribute('aria-pressed',String(staticMode));$('mode').textContent=staticMode?'Modo karaoke':'Letra completa'}
+function toggleStatic(){settle();staticMode=!staticMode;clearCue();$('stage').classList.toggle('static',staticMode);$('mode').setAttribute('aria-pressed',String(staticMode));$('mode').textContent=staticMode?'Modo karaoke':'Letra completa'}
 async function full(){try{if(document.fullscreenElement)await document.exitFullscreen();else await $('stageArea').requestFullscreen()}catch(e){$('error').textContent='No se pudo activar pantalla completa: '+e.message}}
-$('load').onclick=load;$('start').onclick=start;$('stop').onclick=stop;$('previous').onclick=()=>move(position-1);$('next').onclick=()=>move(position+1);$('reset').onclick=()=>{lastInput='';move(0)};$('mode').onclick=toggleStatic;$('full').onclick=full;$('stageMic').onclick=()=>desired?stop():start();$('font').oninput=e=>document.documentElement.style.setProperty('--size',e.target.value+'px');
+$('load').onclick=load;$('start').onclick=start;$('stop').onclick=stop;$('previous').onclick=()=>manualCue(position-1);$('next').onclick=()=>manualCue(position+1);$('reset').onclick=()=>{lastInput='';clearCue();move(0)};$('mode').onclick=toggleStatic;$('full').onclick=full;$('stageMic').onclick=()=>desired?stop():start();$('font').oninput=e=>document.documentElement.style.setProperty('--size',e.target.value+'px');
 $('simulate').onclick=()=>handle($('simulation').value,true);$('simulation').onkeydown=e=>{if(e.key==='Enter')handle(e.target.value,true)};$('lang').onchange=()=>{if(desired)stop()};
-document.addEventListener('keydown',e=>{if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName))return;if(e.key==='ArrowLeft'||e.key==='ArrowUp'){e.preventDefault();move(position-1)}if(e.key==='ArrowRight'||e.key==='ArrowDown'){e.preventDefault();move(position+1)}if(e.key.toLowerCase()==='f')full()});
+document.addEventListener('keydown',e=>{if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName))return;if(e.key==='ArrowLeft'||e.key==='ArrowUp'){e.preventDefault();manualCue(position-1)}if(e.key==='ArrowRight'||e.key==='ArrowDown'){e.preventDefault();manualCue(position+1)}if(e.key.toLowerCase()==='f')full()});
 document.addEventListener('fullscreenchange',()=>$('full').textContent=document.fullscreenElement?'Salir de pantalla completa':'Pantalla completa');
 window.addEventListener('pagehide',stop);
 
@@ -302,7 +383,7 @@ const panel=document.querySelector('aside');
 function closeEdit(){panel.classList.remove('open');$('edit').textContent='Editar letra'}
 $('edit').onclick=()=>{if(panel.classList.toggle('open'))$('edit').textContent='Volver';else closeEdit()};
 if(innerWidth<=960){$('font').value=innerWidth<500?26:32;$('font').oninput({target:$('font')})}
-load();setButtons();document.body.classList.add('ready');$('fallback').hidden=true;if(!SR)$('engine').value='local';engineInfo();
+load();if(location.hash.startsWith('#cantoCue-'))notice('Pega la misma letra del ensayo y pulsa Cargar letra para recuperar los tiempos.');setButtons();document.body.classList.add('ready');$('fallback').hidden=true;if(!SR)$('engine').value='local';engineInfo();
 </script>
 </body>
 </html>
