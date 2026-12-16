@@ -189,7 +189,7 @@ function findMatch(spoken,reference,current){
 const $=id=>document.getElementById(id);
 
 let initialized=false,testMode=false,pwaReady=false,installPrompt=null;
-const SNAP='canto-offline-snapshot-v1',LIB='canto-song-library-v1',MODELS='canto-models-v1';
+const SNAP='canto-offline-snapshot-v1',LIB='canto-song-library-v1',MODELS='canto-models-v2';
 function readStore(key,fallback){try{return JSON.parse(localStorage.getItem(key))??fallback}catch{return fallback}}
 function putStore(key,value){try{localStorage.setItem(key,JSON.stringify(value));return true}catch{return false}}
 function getSongs(){const list=readStore(LIB,[]);return Array.isArray(list)?list.filter(s=>s&&typeof s.title==='string'&&typeof s.lyrics==='string'):[]}
@@ -411,7 +411,7 @@ function localError(msg){
 function prepareWorker(){
  if(worker)return;
  workerEngine=$('engine').value;
- const url=new URL('./local-engine.js',location.href);url.searchParams.set('engine',workerEngine);
+ const url=new URL(workerEngine==='phones'?'./phone-engine.js':'./local-engine.js',location.href);
  const w=worker=new Worker(url.href,{type:'module'});
  w.onerror=e=>{if(worker===w)localError('No se pudo iniciar el motor local. Revisa la conexión o prueba Chrome en un computador.')};
  w.onmessage=({data:d})=>{

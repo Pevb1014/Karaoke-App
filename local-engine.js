@@ -1,4 +1,4 @@
-const PHONETIC=new URL(self.location.href).searchParams.get('engine')==='phones';
+const PHONETIC=false;
 
 (async()=>{
 try{

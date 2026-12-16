@@ -1,8 +1,8 @@
 /* Canto en vivo - app offline. Change SHELL when releasing shell updates. */
-const SHELL='canto-app-shell-v1', RUNTIME='canto-app-runtime-v1', META='canto-app-meta-v1';
+const SHELL='canto-app-shell-v2', RUNTIME='canto-app-runtime-v1', META='canto-app-meta-v1';
 const root=new URL(self.registration.scope);
 const url=p=>new URL(p,root).href;
-const appFiles=['Canto-voz.html','manifest.webmanifest','local-engine.js','icon-192.png','icon-512.png'];
+const appFiles=['Canto-voz.html','manifest.webmanifest','local-engine.js','phone-engine.js','icon-192.png','icon-512.png'];
 const testKey=url('__canto_network_test__');
 self.addEventListener('install',e=>e.waitUntil((async()=>{
  const cache=await caches.open(SHELL);
