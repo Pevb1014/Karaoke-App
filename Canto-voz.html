@@ -48,7 +48,7 @@ body:not(.ready) .layout{display:flex;flex-direction:column}
 .stageArea .stage .all{font-size:var(--size)}
 @media(max-width:960px){.stageArea .stage .sequence .lyric,.stageArea:fullscreen .stage .sequence .lyric{font-size:var(--size)}.toolbar label input{width:60%;touch-action:none}.toolbar label{white-space:nowrap}}
 @media(max-width:960px) and (max-height:720px) and (orientation:portrait){.stage{padding:8px 12px;gap:8px}.sequence{gap:8px}.stage .songTitle{font-size:11px}.toolbar{padding-bottom:max(8px,env(safe-area-inset-bottom,0px))}.repnav{padding-block:3px}.foot{padding-block:4px}}
-</style>
+#musicPanel{display:grid;gap:9px;padding:12px;border:1px solid var(--border);border-radius:10px;margin-top:10px}#musicPanel[hidden],#musicPanel [hidden]{display:none!important}#musicPanel label{margin:0}#musicPanel button{white-space:normal;min-width:0;font-size:13px}#musicPanel audio{width:100%;height:42px}#musicPanel input[type=file]{padding:8px;max-width:100%;min-width:0}#musicNextLine{font-size:14px;overflow-wrap:anywhere}#musicPanel textarea{min-height:100px}#musicPanel details>button,#musicPanel div>button{margin-top:5px}#musicPanel .row>button{margin-top:0}#musicStatus{overflow-wrap:anywhere}</style>
 </head>
 <body>
 <header><h1>Canto en vivo</h1><div class="tag" aria-live="polite"><i class="dot" id="dot"></i><span id="status">Micrófono apagado</span></div><button id="edit">Editar letra</button></header>
@@ -66,7 +66,17 @@ La música nos hace volar
 Seguimos nuestro camino
 Hasta volver a empezar</textarea></div>
 <button id="load" class="primary">Cargar letra</button><div><label for="savedSongs">Canciones guardadas en este dispositivo</label><select id="savedSongs"><option value="">Elegir canción</option></select></div>
-<div><label for="engine">Reconocimiento de voz</label><select id="engine"><option value="browser">Navegador</option><option value="local">Whisper local · ensayo en vivo</option><option value="phones">Fonético experimental · español</option></select><p class="note" id="engineInfo"></p><div id="phoneTest" hidden><label for="phoneAudio">Probar grabación local (primeros 12 segundos)</label><input type="file" id="phoneAudio" accept="audio/*"><button id="phoneRun" disabled>Analizar audio</button><p class="note">Prepara el modelo primero. No se sube el archivo.</p></div></div><section id="offlinePanel" aria-label="Sin conexión"><h2>Sin conexión</h2><p id="offlineDetail" class="note" aria-live="polite">Comprobando almacenamiento…</p><div class="row"><button id="keepOffline">Guardar en dispositivo</button><button id="installApp" hidden>Instalar app</button></div><button id="testOffline" disabled>Comprobar sin red</button><p class="note" id="testHint">Prepara el motor local conectado a Wi-Fi. La prueba bloquea las descargas de la app durante cinco minutos. No uses el reconocimiento del navegador en esa prueba.</p></section><div><label for="lang">Idioma de reconocimiento</label><select id="lang"><option value="es-CO">Español (Colombia)</option><option value="es-ES">Español (España)</option><option value="en-US">Inglés</option><option value="pt-BR">Portugués</option></select></div>
+<div><label for="engine">Reconocimiento de voz</label><select id="engine"><option value="browser">Navegador</option><option value="local">Whisper local · ensayo en vivo</option><option value="phones">Fonético experimental · español</option><option value="music">Musical experimental · instrumentos</option></select><p class="note" id="engineInfo"></p><div id="phoneTest" hidden><label for="phoneAudio">Probar grabación local (primeros 12 segundos)</label><input type="file" id="phoneAudio" accept="audio/*"><button id="phoneRun" disabled>Analizar audio</button><p class="note">Prepara el modelo primero. No se sube el archivo.</p></div><section id="musicPanel" hidden><h2>Seguimiento musical</h2><p class="note">Carga una grabación de la misma versión musical. Se guarda una huella local, no el audio. Alinea los versos antes de cantar.</p>
+<label for="musicFile">Audio de referencia (MP3, WAV, etc.)</label><input type="file" id="musicFile" accept="audio/*">
+<button id="musicPrepare" class="primary">Preparar referencia</button><audio id="musicPlayer" controls preload="metadata" hidden></audio>
+<p id="musicStatus" aria-live="polite" class="note"></p>
+<h2>Sincronizar versos</h2><p class="note" id="musicMarksStatus"></p>
+<div class="row"><button id="musicMark">Marcar verso</button><button id="musicUndo">Deshacer</button><button id="musicClear">Reiniciar marcas</button></div>
+<p id="musicNextLine"></p>
+<div><label for="musicOffset">Inicio del primer verso (segundos)</label><input id="musicOffset" type="number" min="0" step=".1" value="0"><button id="musicUseCue">Usar tiempos de ensayo</button></div>
+<details><summary>Importar tiempos LRC</summary><label for="musicLRC">Pega líneas con tiempos [mm:ss.xx]</label><textarea id="musicLRC" rows="4" placeholder="[00:12.50] Primer verso"></textarea><button id="musicImportLRC">Usar LRC</button></details>
+<div><label for="musicTestFile">Probar otra grabación sin micrófono</label><input type="file" id="musicTestFile" accept="audio/*"><button id="musicTest">Analizar grabación</button></div>
+<p class="note">Experimental: los cambios de tonalidad, arreglos y acordes repetidos pueden confundirlo. Si se pierde, avanza al verso correcto para volver a situarlo.</p></section></div><section id="offlinePanel" aria-label="Sin conexión"><h2>Sin conexión</h2><p id="offlineDetail" class="note" aria-live="polite">Comprobando almacenamiento…</p><div class="row"><button id="keepOffline">Guardar en dispositivo</button><button id="installApp" hidden>Instalar app</button></div><button id="testOffline" disabled>Comprobar sin red</button><p class="note" id="testHint">Prepara el motor local conectado a Wi-Fi. La prueba bloquea las descargas de la app durante cinco minutos. No uses el reconocimiento del navegador en esa prueba.</p></section><div><label for="lang">Idioma de reconocimiento</label><select id="lang"><option value="es-CO">Español (Colombia)</option><option value="es-ES">Español (España)</option><option value="en-US">Inglés</option><option value="pt-BR">Portugués</option></select></div>
 <div class="row"><button id="start" class="primary">Activar micrófono</button><button id="stop" disabled>Detener</button></div>
 <p class="note" id="browserInfo">Una activación por sesión. Si se corta la escucha, pulsa Activar de nuevo. Chrome puede enviar el audio al servicio de reconocimiento por Internet. Este archivo no guarda grabaciones. Autoriza el micrófono al iniciar.</p>
 <div class="debug"><label>Últimas palabras detectadas</label><p id="heard">—</p><p id="match" class="note">Sin coincidencias todavía.</p></div>
@@ -249,7 +259,7 @@ function showOffline(){
  badge.textContent=testMode?'Prueba sin red':net?'Sin red':'En línea';badge.className=testMode?'test':net?'offline':'';
  const modes=readStore(MODELS,{});
  const describe=(key,name)=>name+': '+(modes[key]==='verified'?'probado sin red':modes[key]==='ready'?'preparado; falta comprobar':'sin preparar');
- $('offlineDetail').textContent=(pwaReady?'App guardada en este dispositivo. ':'App aún no disponible sin conexión. ')+describe('local','Whisper')+' · '+describe('phones','Fonético')+'. Navegador: necesita Internet.';
+ $('offlineDetail').textContent=(pwaReady?'App guardada en este dispositivo. ':'App aún no disponible sin conexión. ')+describe('local','Whisper')+' · '+describe('phones','Fonético')+'. Musical: sin Internet una vez preparada la referencia. Navegador: necesita Internet.';
  $('testOffline').textContent=testMode?'Terminar prueba sin red':'Comprobar sin red';
  $('testOffline').disabled=!pwaReady||(!testMode&&(desired||busy||phase!=='idle'));
  $('testHint').textContent=testMode?'Prueba activa: la app no descarga recursos. Prepara el motor local seleccionado de nuevo y comprueba que diga listo. Puedes usar el modo manual. Termina la prueba al acabar.':'Prepara los motores que necesitas con Wi-Fi. Después comprueba sin red; también puedes activar el modo avión. El navegador puede liberar espacio y eliminar datos guardados.';
@@ -304,7 +314,7 @@ function timingUI(){
  $('rate').hidden=rec||!timing.length;
  $('cueHint').textContent=rec?'Pulsa Marcar al comenzar el siguiente verso.':play?'Avance automático · '+speed.toFixed(2)+'×':paused?'En pausa':timing.length?'Tiempos guardados para esta letra.':'Pulsa Marcar ensayo al comenzar el primer verso.';
  $('stageMic').disabled=$('start').disabled=rec;
- if(!rec)setButtons();
+ if(!rec)setButtons();if(isMusic())$('musicUseCue').disabled=!timing.length||desired||musicWorking;
 }
 let draft=[];
 function clearCue(){
@@ -359,7 +369,7 @@ function playCue(){
 }
 function manualCue(i){
  if(phase==='rec'){if(i===position+1)markCue();else if(i===position-1&&position>0){draft.pop();move(i);stamp=now()}return}
- move(i);remaining=null;scheduleCue()
+ move(i);musicReseek();remaining=null;scheduleCue()
 }
 $('rate').onchange=()=>{
  if(phase==='play')remaining=Math.max(0,remaining-(now()-stamp)*speed);
@@ -367,7 +377,7 @@ $('rate').onchange=()=>{
 };
 $('recordCue').onclick=recordCue;$('tapCue').onclick=markCue;$('playCue').onclick=playCue;$('exitCue').onclick=clearCue;
 $('cueToggle').onclick=()=>{$('cuePanel').hidden=!$('cuePanel').hidden;$('cueToggle').textContent=$('cuePanel').hidden?'Ensayo':'Cerrar ensayo';if($('cuePanel').hidden)clearCue()};
-function load(preserveVoice=false){const source=$('lyrics').value.trim();if(!source){$('error').textContent='Pega una letra antes de cargar.';return}if(phoneClip||(desired&&preserveVoice!==true))stop();songEpoch++;browserFloor=browserResultCount;settle();lines=source.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);reference=lines.map(words);phoneRefs=lines.map(spanishPhones);pendingPhone=null;title=$('title').value.trim()||'Sin título';position=0;confirmed=false;lastInput='';$('all').textContent=source;$('error').textContent='';$('match').textContent='Letra cargada.';render();restoreCue();rememberSong();saveCurrent();syncRepSelection();closeEdit();if(desired)notice('Canción cambiada · escuchando…')}
+function load(preserveVoice=false){const source=$('lyrics').value.trim();if(!source){$('error').textContent='Pega una letra antes de cargar.';return}if(phoneClip||(desired&&(preserveVoice!==true||isMusic())))stop();songEpoch++;browserFloor=browserResultCount;settle();lines=source.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);reference=lines.map(words);phoneRefs=lines.map(spanishPhones);pendingPhone=null;title=$('title').value.trim()||'Sin título';position=0;confirmed=false;lastInput='';$('all').textContent=source;$('error').textContent='';$('match').textContent='Letra cargada.';render();restoreCue();rememberSong();saveCurrent();syncRepSelection();restoreMusic();closeEdit();if(desired)notice('Canción cambiada · escuchando…')}
 function render(){if(!staticMode)$('stage').scrollTop=0;const val=i=>lines[i]||'';$('songTitle').textContent=title;$('past').textContent=val(position);$('current').textContent=val(position+1);$('upcoming').textContent=val(position+2);$('later').textContent=val(position+3);$('more').textContent=val(position+4);$('last').textContent=val(position+5);$('count').textContent='Verso '+(position+1)+' de '+lines.length;$('bar').style.width=((position+1)/Math.max(1,lines.length)*100)+'%';$('previous').disabled=position===0;$('next').disabled=position>=lines.length-1}
 const track=document.querySelector('.sequence');
 let motion=[];
@@ -414,14 +424,14 @@ let timer,session=0,stream,ctx,node,worker,ready=false,busy=false,workerEngine=n
 const isPhone=()=>$("engine").value==="phones";
 const engineName=()=>isPhone()?"Fonético":"Whisper";
 function engineInfo(){
- const local=$('engine').value!=='browser';
+ const local=$('engine').value!=='browser';$('musicPanel').hidden=!isMusic();
  $('phoneTest').hidden=!isPhone();
  $('browserInfo').hidden=local;setButtons();
- $('engineInfo').textContent=isPhone()?'Modelo acústico experimental para español. Descarga inicial de unos 318 MB. Recomendado: Wi-Fi y computador. Puede fallar con música o en móviles de poca memoria.':local?'Descarga inicial de varias decenas de MB. Usa Wi-Fi. El audio se procesa en este dispositivo y puede llevar unos segundos. Acerca el micrófono al cantante.':'Para ensayar con instrumentos puedes probar Whisper local.';
+ $('engineInfo').textContent=isMusic()?'Compara acordes y notas con una grabación de referencia. No usa Internet ni necesita descargar un modelo.':isPhone()?'Modelo acústico experimental para español. Descarga inicial de unos 318 MB. Recomendado: Wi-Fi y computador. Puede fallar con música o en móviles de poca memoria.':local?'Descarga inicial de varias decenas de MB. Usa Wi-Fi. El audio se procesa en este dispositivo y puede llevar unos segundos. Acerca el micrófono al cantante.':'Para ensayar con instrumentos puedes probar Whisper local.';
 }
-$('engine').onchange=()=>{stop();if(worker)worker.terminate();worker=null;workerEngine=null;ready=false;busy=false;engineInfo();saveCurrent()};
+$('engine').onchange=()=>{stop();if(worker)worker.terminate();worker=null;workerEngine=null;ready=false;busy=false;engineInfo();showMusic();saveCurrent()};
 function releaseAudio(){
- session++;pendingPhone=null;phoneClip=false;
+ musicTracker=null;session++;pendingPhone=null;phoneClip=false;
  if(node){node.onaudioprocess=null;node.disconnect();node=null}
  if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
  if(ctx){ctx.close().catch(()=>{});ctx=null}
@@ -529,7 +539,7 @@ function notice(msg,warn=false){
 }
 function setButtons(){
  $('start').disabled=desired;$('stop').disabled=!desired;$('stageMic').disabled=false;
- const label=$('engine').value!=='browser'&&!ready?'Preparar '+engineName():'Activar micrófono';
+ const label=isMusic()?(readyMusic()?'Activar música':'Preparar música'):$('engine').value!=='browser'&&!ready?'Preparar '+engineName():'Activar micrófono';
  $('phoneRun').disabled=!isPhone()||!ready||desired||busy||phoneClip;
  $('start').textContent=label;$('stageMic').textContent=desired?'Detener micrófono':label;
  $('testOffline').disabled=!pwaReady||(!testMode&&(desired||busy||phase!=='idle'));
@@ -538,7 +548,7 @@ function stop(){
  releaseAudio();
  clearTimeout(timer);desired=false;const r=recognition;recognition=null;
  if(r)try{r.abort()}catch{}
- setButtons();status('Micrófono apagado');notice('');
+ setButtons();status('Micrófono apagado');notice('');showMusic();
 }
 function fail(code){
  stop();
@@ -556,6 +566,7 @@ function fail(code){
  status('Voz inactiva','error');notice((messages[code]||'No se pudo iniciar el reconocimiento.')+' ('+code+')',true)
 }
 function start(){
+ if(isMusic()){if(!desired)musicStart();return}
  if(phase==="rec"||phoneClip||busy)return;
  if(desired)return;
  if($('engine').value!=='browser')return localStart();
@@ -577,7 +588,7 @@ function start(){
 }
 function toggleStatic(){settle();staticMode=!staticMode;clearCue();$('stage').classList.toggle('static',staticMode);$('mode').setAttribute('aria-pressed',String(staticMode));$('mode').textContent=staticMode?'Modo karaoke':'Letra completa';saveCurrent()}
 async function full(){try{if(document.fullscreenElement)await document.exitFullscreen();else await $('stageArea').requestFullscreen()}catch(e){$('error').textContent='No se pudo activar pantalla completa: '+e.message}}
-$('load').onclick=load;$('start').onclick=start;$('stop').onclick=stop;$('previous').onclick=()=>manualCue(position-1);$('next').onclick=()=>manualCue(position+1);$('reset').onclick=()=>{lastInput='';clearCue();move(0)};$('mode').onclick=toggleStatic;$('full').onclick=full;$('stageMic').onclick=()=>desired?stop():start();$('font').oninput=e=>{document.documentElement.style.setProperty('--size',e.target.value+'px');if(initialized)saveCurrent()};
+$('load').onclick=load;$('start').onclick=start;$('stop').onclick=stop;$('previous').onclick=()=>manualCue(position-1);$('next').onclick=()=>manualCue(position+1);$('reset').onclick=()=>{lastInput='';clearCue();move(0);musicReseek()};$('mode').onclick=toggleStatic;$('full').onclick=full;$('stageMic').onclick=()=>desired?stop():start();$('font').oninput=e=>{document.documentElement.style.setProperty('--size',e.target.value+'px');if(initialized)saveCurrent()};
 $('simulate').onclick=()=>handle($('simulation').value,true);$('simulation').onkeydown=e=>{if(e.key==='Enter')handle(e.target.value,true)};$('lang').onchange=()=>{if(desired)stop();saveCurrent()};
 document.addEventListener('keydown',e=>{if($('repDialog').open)return;if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName))return;if(e.key==='ArrowLeft'||e.key==='ArrowUp'){e.preventDefault();manualCue(position-1)}if(e.key==='ArrowRight'||e.key==='ArrowDown'){e.preventDefault();manualCue(position+1)}if(e.key.toLowerCase()==='f')full()});
 document.addEventListener('fullscreenchange',()=>$('full').textContent=document.fullscreenElement?'Salir de pantalla completa':'Pantalla completa');
@@ -597,7 +608,7 @@ function readReps(){
  if(s&&Array.isArray(s.sets)&&s.sets.length&&s.sets.every(r=>r&&typeof r.id==='string'&&typeof r.name==='string'&&Array.isArray(r.songs)&&r.songs.every(x=>validSong(x)&&typeof x.id==='string')))return s;
  const id=uid();return {active:id,song:null,sets:[{id,name:'Mi repertorio',songs:[]}]};
 }
-let repState=readReps(),editingSongId=null,searchSerial=0,searchAfter=0,songEpoch=0,requestEpoch=0,browserFloor=0,browserResultCount=0;
+let repState=readReps(),editingSongId=null,reviewMusicTimes=null,reviewMusicLyrics='',searchSerial=0,searchAfter=0,songEpoch=0,requestEpoch=0,browserFloor=0,browserResultCount=0;
 const activeRep=()=>repState.sets.find(r=>r.id===repState.active)||repState.sets[0];
 const activeSong=()=>activeRep().songs.find(s=>s.id===repState.song);
 function repMessage(s,error=false){$('repStatus').textContent=s;$('repStatus').style.color=error?'#ffaeae':''}
@@ -646,14 +657,15 @@ function storeSong(song,existing=null){
  if(r.songs.length>=300&&!existing){repMessage('Límite de 300 canciones por repertorio.',true);return false}
  const current=repState.song===existing&&!!existing;
  if(!mutateRep((n,r)=>{if(existing){const i=r.songs.findIndex(s=>s.id===existing);if(i>=0)r.songs[i]=item;else r.songs.push(item)}else r.songs.push(item)}))return false;
+ if(validMusicTimes(song.musicTimes,item.lyrics.split('\n').length)&&!readStore(keyForLyrics(item.lyrics)+'-music-marks-v1',null))putStore(keyForLyrics(item.lyrics)+'-music-marks-v1',song.musicTimes);
  if(current)chooseSong(item.id,false);
- repMessage('Guardada en este dispositivo: '+item.title);return true;
+ repMessage('Guardada en este dispositivo: '+item.title+(validMusicTimes(song.musicTimes,item.lyrics.split('\n').length)?' · tiempos musicales disponibles.':''));return true;
 }
 function reviewSong(song={}){
- editingSongId=song.id||null;$('repSongTitle').value=song.title||'';$('repArtist').value=song.artist||'';$('repLyrics').value=song.lyrics||'';
+ editingSongId=song.id||null;reviewMusicTimes=Array.isArray(song.musicTimes)?song.musicTimes:null;reviewMusicLyrics=canonical(song.lyrics);$('repSongTitle').value=song.title||'';$('repArtist').value=song.artist||'';$('repLyrics').value=song.lyrics||'';
  $('songEditorTitle').textContent=editingSongId?'Editar canción':'Revisar canción';$('songEditor').hidden=false;$('songEditor').scrollIntoView({block:'nearest'});$('repSongTitle').focus();
 }
-function closeSongEditor(){editingSongId=null;$('songEditor').hidden=true}
+function closeSongEditor(){editingSongId=null;reviewMusicTimes=null;reviewMusicLyrics='';$('songEditor').hidden=true}
 $('openRep').onclick=()=>{renderRep();repMessage('');$('repDialog').showModal()};
 $('closeRep').onclick=()=>$('repDialog').close();
 $('songPrev').onclick=()=>navigateSong(-1);$('songNext').onclick=()=>navigateSong(1);
@@ -666,11 +678,12 @@ $('createRep').onclick=()=>{
 $('addCurrent').onclick=()=>storeSong({title,lyrics:lines.join('\n')});
 $('addLibrary').onclick=()=>{const key=$('librarySong').value,s=getSongs()[Number(key)];if(key!==''&&s)storeSong(s);else repMessage('Selecciona una letra guardada.',true)};
 $('newSong').onclick=()=>reviewSong();$('cancelSong').onclick=closeSongEditor;
-$('saveSong').onclick=()=>{if(storeSong({title:$('repSongTitle').value.trim(),artist:$('repArtist').value,lyrics:$('repLyrics').value},editingSongId))closeSongEditor()};
+$('saveSong').onclick=()=>{if(storeSong({title:$('repSongTitle').value.trim(),artist:$('repArtist').value,lyrics:$('repLyrics').value,musicTimes:canonical($('repLyrics').value)===reviewMusicLyrics?reviewMusicTimes:null},editingSongId))closeSongEditor()};
 function fromLRCLib(x){
  if(!x||x.instrumental)return null;
  const plain=typeof x.plainLyrics==='string'&&x.plainLyrics.trim()?x.plainLyrics:typeof x.syncedLyrics==='string'?x.syncedLyrics.replace(/^\s*(?:\[\d+:\d+(?:\.\d+)?\])+\s*/gm,''):'';
- const song={title:String(x.trackName||x.name||'').trim(),artist:String(x.artistName||''),lyrics:canonical(plain)};
+ const timed=parseLRC(x.syncedLyrics),song={title:String(x.trackName||x.name||'').trim(),artist:String(x.artistName||''),lyrics:canonical(plain)};
+ if(timed.length&&sameMusicLines(timed.map(x=>x.lyric),song.lyrics.split('\n'))&&validMusicTimes(timed.map(x=>x.time),timed.length))song.musicTimes=timed.map(x=>x.time);
  return validSong(song)?song:null;
 }
 $('searchForm').onsubmit=async e=>{
@@ -693,8 +706,8 @@ $('searchForm').onsubmit=async e=>{
 function keyForLyrics(lyrics){let h=2166136261;for(const c of canonical(lyrics))h=Math.imul(h^c.charCodeAt(0),16777619);return 'cantoCue-'+(h>>>0)}
 function validTimes(times,lyrics){return Array.isArray(times)&&times.length===canonical(lyrics).split('\n').length-1&&times.length>0&&times.every(t=>Number.isFinite(t)&&t>=350&&t<=3600000)}
 $('exportRep').onclick=()=>{
- const r=activeRep(),data={format:'canto-repertorio',version:1,name:r.name,songs:r.songs.map(s=>{const times=readStore(keyForLyrics(s.lyrics),{}).times;return {title:s.title,artist:s.artist,lyrics:s.lyrics,...(validTimes(times,s.lyrics)?{times}:{})}})};
- const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+ const r=activeRep(),data={format:'canto-repertorio',version:1,name:r.name,songs:r.songs.map(s=>{const key=keyForLyrics(s.lyrics),times=readStore(key,{}).times,musicTimes=readStore(key+'-music-marks-v1',null),musicRef=readStore(key+'-music-ref-v1',null);return {title:s.title,artist:s.artist,lyrics:s.lyrics,...(validTimes(times,s.lyrics)?{times}:{}),...(validMusicTimes(musicTimes,canonical(s.lyrics).split('\n').length)?{musicTimes}:{}),...(validMusicRef(musicRef)?{musicRef}:{})}})};
+ const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});if(blob.size>4000000){repMessage('El repertorio supera 4 MB. Divide las canciones en repertorios más pequeños para compartirlo.',true);return}const url=URL.createObjectURL(blob),a=document.createElement('a');
  a.href=url;a.download=(r.name.replace(/[^\p{L}\p{N} _-]/gu,'_')||'repertorio')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),3000);repMessage('Repertorio preparado para exportar.');
 };
 $('importRep').onclick=()=>$('repFile').click();
@@ -707,15 +720,186 @@ $('repFile').onchange=async()=>{
   if(repState.sets.length>=40)throw Error('Límite de repertorios alcanzado.');
   const id=uid(),songs=data.songs.map(s=>({id:uid(),title:s.title.trim(),artist:String(s.artist||'').slice(0,250),lyrics:canonical(s.lyrics)}));
   if(!mutateRep(n=>{n.sets.push({id,name:data.name.trim().slice(0,100),songs});n.active=id;n.song=null}))return;
-  let failed=false;data.songs.forEach(s=>{if(validTimes(s.times,s.lyrics)&&!readStore(keyForLyrics(s.lyrics),null)&&!putStore(keyForLyrics(s.lyrics),{times:s.times}))failed=true});
+  let failed=false;data.songs.forEach(s=>{const key=keyForLyrics(s.lyrics);if(validTimes(s.times,s.lyrics)&&!readStore(key,null)&&!putStore(key,{times:s.times}))failed=true;if(validMusicTimes(s.musicTimes,canonical(s.lyrics).split('\n').length)&&!readStore(key+'-music-marks-v1',null)&&!putStore(key+'-music-marks-v1',s.musicTimes))failed=true;if(validMusicRef(s.musicRef)&&!readStore(key+'-music-ref-v1',null)&&!putStore(key+'-music-ref-v1',{name:s.musicRef.name.slice(0,200),duration:s.musicRef.duration,frames:s.musicRef.frames}))failed=true});
   closeSongEditor();repMessage('Importadas '+songs.length+' canciones.'+(failed?' No se pudieron guardar algunos tiempos.':''));
  }catch(e){repMessage('No se pudo importar: '+e.message,true)}
+};
+
+/* Lightweight, local chroma alignment. Independent of UI. */
+const MusicFollow=(()=>{
+ const SR=16000,N=4096,HOP=N/SR,DIM=24,MIN_RMS=.0025;
+ const win=new Float32Array(N),rev=new Uint16Array(N),r=new Float32Array(N),im=new Float32Array(N);
+ for(let i=0;i<N;i++){win[i]=.5-.5*Math.cos(2*Math.PI*i/(N-1));let j=i,v=0;for(let b=0;b<12;b++){v=(v<<1)|(j&1);j>>=1}rev[i]=v}
+ const bins=[];for(let k=1;k<N/2;k++){const hz=k*SR/N;if(hz<70||hz>3800)continue;const p=69+12*Math.log2(hz/440),nearest=Math.round(p),distance=Math.abs(p-nearest);if(distance>.48)continue;bins.push([k,((nearest%12)+12)%12,Math.max(.1,1-2*distance),hz<450])}
+ function feature(samples){
+  let energy=0;
+  for(let i=0;i<N;i++){const x=samples[i]||0;energy+=x*x;r[rev[i]]=x*win[i];im[rev[i]]=0}
+  if(Math.sqrt(energy/N)<MIN_RMS)return null;
+  for(let size=2;size<=N;size*=2){const half=size/2,theta=-2*Math.PI/size,cs=Math.cos(theta),sn=Math.sin(theta);
+   for(let i=0;i<N;i+=size){let wr=1,wi=0;for(let j=0;j<half;j++){const a=i+j,b=a+half,tr=wr*r[b]-wi*im[b],ti=wr*im[b]+wi*r[b];r[b]=r[a]-tr;im[b]=im[a]-ti;r[a]+=tr;im[a]+=ti;const w=wr*cs-wi*sn;wi=wr*sn+wi*cs;wr=w}}
+  }
+  const out=new Float32Array(DIM);
+  for(const [k,p,w,bass] of bins){const mag=Math.hypot(r[k],im[k]);const peak=mag>=Math.hypot(r[k-1],im[k-1])&&mag>=Math.hypot(r[k+1],im[k+1]);if(!peak)continue;const val=Math.sqrt(mag)*w;out[p]+=val;if(bass)out[12+p]+=val}
+  let total=0;
+  for(let b=0;b<2;b++){let sum=0;for(let p=0;p<12;p++)sum+=out[b*12+p]**2;const norm=Math.sqrt(sum);if(norm>1e-7){total+=norm;for(let p=0;p<12;p++)out[b*12+p]/=norm}}
+  if(total<1e-6)return null;
+  return out;
+ }
+ function pack(frames){const bytes=new Uint8Array(frames.length*DIM);frames.forEach((f,i)=>{if(f)for(let j=0;j<DIM;j++)bytes[i*DIM+j]=Math.round(Math.max(0,Math.min(1,f[j]))*255)});let s='';for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(s)}
+ function unpack(s){const raw=atob(s);if(raw.length%DIM||!raw.length)throw Error('Huella inválida');const frames=[];for(let i=0;i<raw.length;i+=DIM){const f=new Float32Array(DIM);let sum=0;for(let j=0;j<DIM;j++){f[j]=raw.charCodeAt(i+j)/255;sum+=f[j]}frames.push(sum?f:null)}return frames}
+ function sim(a,b){if(!a||!b)return 0;let x=0,y=0;for(let j=0;j<12;j++){x+=a[j]*b[j];y+=a[j+12]*b[j+12]}return Math.max(0,Math.min(1,.75*x+.25*y))}
+ class Tracker{
+  constructor(ref,seconds=0){this.ref=ref;this.seek(seconds)}
+  seek(seconds){this.anchor=Math.max(0,Math.min(this.ref.length-1,Math.round(seconds/HOP)));this.beam=[];this.good=0;this.last=this.anchor;this.age=0}
+  push(obs){
+   if(!obs){this.good=0;return {seconds:this.last*HOP,locked:false,score:0}}
+   const ref=this.ref,prev=this.beam,next=new Map();
+   const add=(idx,cost,quality)=>{if(idx<0||idx>=ref.length)return;const old=next.get(idx);if(!old||old.cost>cost)next.set(idx,{idx,cost,quality})};
+   if(!prev.length){for(let idx=Math.max(0,this.anchor-12);idx<=Math.min(ref.length-1,this.anchor+20);idx++){const q=sim(obs,ref[idx]);add(idx,1-q+Math.abs(idx-this.anchor)*.006,q)}}
+   else for(const p of prev)for(let step=0;step<=2;step++){const idx=p.idx+step;if(idx>=ref.length)continue;const q=sim(obs,ref[idx]);add(idx,p.cost*.82+(1-q)*.18+(step===1?0:.013),q)}
+   if(!next.size)return {seconds:this.last*HOP,locked:false,score:0};
+   this.beam=Array.from(next.values()).sort((a,b)=>a.cost-b.cost).slice(0,30);
+   const best=this.beam[0],score=1-best.cost;
+   if(score>=.62&&best.quality>=.55)this.good++;else this.good=0;
+   const locked=this.good>=4;
+   if(locked){if(Math.abs(best.idx-this.last)<=20||this.age<12)this.last=Math.max(this.last,best.idx);else{this.seek(this.last*HOP);return {seconds:this.last*HOP,locked:false,score}}}
+   this.age++;return {seconds:this.last*HOP,locked,score};
+  }
+ }
+ return {SR,N,HOP,DIM,feature,pack,unpack,Tracker,sim};
+})();
+
+
+const isMusic=()=>$('engine').value==='music';
+let musicProfile=null,musicMarks=[],musicDraft=[],musicUrl=null,musicTracker=null,musicJob=0,musicWorking=false,musicKey='',musicTestRunning=false;
+const musicProfileKey=()=>songKey()+'-music-ref-v1',musicMarksKey=()=>songKey()+'-music-marks-v1';
+const musicMessage=(s,error=false)=>{$('musicStatus').textContent=s;$('musicStatus').style.color=error?'#ffaeae':''};
+function validMusicTimes(times,count=lines.length){return Array.isArray(times)&&times.length===count&&times.length>0&&times.every((x,i)=>Number.isFinite(x)&&x>=0&&x<1200&&(i===0||x-times[i-1]>=.1))}
+function validMusicRef(p){return !!p&&typeof p.name==='string'&&typeof p.frames==='string'&&p.frames.length>=256&&p.frames.length<160000&&p.frames.length%4===0&&/^[A-Za-z0-9+/]+={0,2}$/.test(p.frames)&&Number.isFinite(p.duration)&&p.duration>=2&&p.duration<=1200}
+function readyMusic(){return !!musicProfile&&validMusicTimes(musicMarks)&&musicMarks.at(-1)<musicProfile.duration+1}
+function showMusic(){
+ $('musicPanel').hidden=!isMusic();
+ const complete=validMusicTimes(musicMarks),count=musicDraft.length;
+ $('musicMarksStatus').textContent=complete?musicMarks.length+' versos sincronizados y guardados.':count+' de '+lines.length+' versos marcados.';
+ $('musicNextLine').textContent=complete?'Marcas completas. Puedes activar el seguimiento.':lines[count]?'Siguiente: '+lines[count]:'';
+ $('musicMark').disabled=!musicUrl||complete||musicWorking||desired;
+ $('musicUndo').disabled=!count||desired||musicWorking;
+ $('musicClear').disabled=desired||musicWorking;
+ $('musicPrepare').disabled=musicWorking||desired;
+ $('musicTest').disabled=!readyMusic()||musicWorking||desired;
+ $('musicUseCue').disabled=!timing.length||desired||musicWorking;
+ $('musicImportLRC').disabled=desired||musicWorking;
+ if(isMusic())setButtons();
+}
+function resetMusicPlayer(){
+ const player=$('musicPlayer');player.pause();player.removeAttribute('src');player.hidden=true;player.load();
+ if(musicUrl)URL.revokeObjectURL(musicUrl);musicUrl=null;$('musicFile').value='';$('musicTestFile').value='';
+}
+function restoreMusic(){
+ const key=musicProfileKey();
+ if(musicKey!==key){musicJob++;musicWorking=false;musicTestRunning=false;musicTracker=null;resetMusicPlayer();musicKey=key;musicProfile=null;musicMarks=[];musicDraft=[];
+ try{const p=readStore(key,null);if(validMusicRef(p)){const frames=MusicFollow.unpack(p.frames);if(frames.length>=8)musicProfile={...p,ref:frames}}}catch{}
+ const t=readStore(musicMarksKey(),null);if(validMusicTimes(t)){musicMarks=t;musicDraft=t.slice()}
+ }
+ musicMessage(musicProfile?'Huella guardada: '+musicProfile.name+' ('+Math.round(musicProfile.duration)+' s). '+(readyMusic()?'Lista sin Internet.':'Faltan marcas o no coinciden con la duración.'):'Selecciona una grabación de referencia.');
+ showMusic();
+}
+function saveMusicTimes(times){
+ if(!validMusicTimes(times)){musicMessage('Las marcas deben cubrir todos los versos, en orden.',true);return false}
+ if(musicProfile&&times.at(-1)>musicProfile.duration+1){musicMessage('La última marca supera la duración del audio.',true);return false}
+ if(!putStore(musicMarksKey(),times)){musicMessage('No hay espacio para guardar las marcas.',true);return false}
+ musicMarks=times.slice();musicDraft=times.slice();musicMessage('Marcas guardadas. '+(readyMusic()?'Seguimiento listo, incluso sin Internet.':'Prepara el audio de referencia.'));showMusic();return true;
+}
+function parseLRC(text){
+ const entries=[];for(const line of String(text||'').split(/\r?\n/)){
+  const m=line.match(/^\s*\[(\d+):(\d+(?:[.:]\d+)?)\]\s*(.+)$/);if(!m)continue;
+  const lyric=m[3].trim();if(!lyric||/^\[\d+:/.test(lyric))continue;const sec=Number(m[1])*60+Number(m[2].replace(':','.'));if(Number.isFinite(sec))entries.push({time:sec,lyric});
+ }return entries;
+}
+function sameMusicLines(a,b){return a.length===b.length&&a.every((s,i)=>words(s).join(' ')===words(b[i]).join(' '))}
+$('musicImportLRC').onclick=()=>{
+ const e=parseLRC($('musicLRC').value);if(!sameMusicLines(e.map(x=>x.lyric),lines)){musicMessage('El LRC debe tener las mismas líneas y orden que la letra cargada.',true);return}saveMusicTimes(e.map(x=>x.time));
+};
+$('musicUseCue').onclick=()=>{
+ const offset=Number($('musicOffset').value);if(!Number.isFinite(offset)||offset<0||timing.length!==lines.length-1){musicMessage('Marca primero un ensayo y escribe el inicio del primer verso.',true);return}
+ const times=[offset];timing.forEach(t=>times.push(times.at(-1)+t/1000));saveMusicTimes(times)
+};
+$('musicMark').onclick=()=>{
+ const t=$('musicPlayer').currentTime;if(!musicUrl||!Number.isFinite(t)||musicDraft.length>=lines.length)return;
+ if(musicDraft.length&&t-musicDraft.at(-1)<.1){musicMessage('La marca debe estar después de la anterior.',true);return}
+ musicDraft.push(t);if(musicDraft.length===lines.length)saveMusicTimes(musicDraft);else showMusic();
+};
+$('musicUndo').onclick=()=>{if(musicDraft.length){musicDraft.pop();musicMarks=[];try{localStorage.removeItem(musicMarksKey())}catch{}showMusic()}};
+$('musicClear').onclick=()=>{musicDraft=[];musicMarks=[];try{localStorage.removeItem(musicMarksKey())}catch{}musicMessage('Marca los versos al empezar cada línea de la grabación.');showMusic()};
+async function musicDecode(file){
+ if(!file||file.size>100*1024*1024)throw Error('Selecciona un audio de hasta 100 MB.');
+ const ac=new AudioContext({sampleRate:MusicFollow.SR});
+ try{const audio=await ac.decodeAudioData(await file.arrayBuffer());if(audio.sampleRate!==MusicFollow.SR)throw Error('No se pudo obtener audio a 16 kHz.');if(audio.duration<2||audio.duration>1200)throw Error('El audio debe durar entre 2 segundos y 20 minutos.');return audio}finally{ac.close().catch(()=>{})}
+}
+async function extractMusic(audio,job,progress,process){
+ const buf=new Float32Array(MusicFollow.N),total=Math.floor(audio.length/MusicFollow.N),channels=Array.from({length:audio.numberOfChannels},(_,i)=>audio.getChannelData(i));
+ const frames=[];
+ for(let i=0;i<total;i++){
+  if(job!==musicJob)throw Error('Operación cancelada.');
+  buf.fill(0);for(const ch of channels)for(let j=0;j<buf.length;j++)buf[j]+=ch[i*buf.length+j]/channels.length;
+  const f=MusicFollow.feature(buf);if(process)process(f,i);else frames.push(f);
+  if(i%40===0){progress(Math.round(i/total*100));await new Promise(r=>setTimeout(r,0))}
+ }
+ return frames;
+}
+$('musicPrepare').onclick=async()=>{
+ const file=$('musicFile').files[0];if(!file){musicMessage('Selecciona el audio de referencia.',true);return}
+ const job=++musicJob;musicWorking=true;showMusic();musicMessage('Leyendo audio local…');
+ try{
+  const audio=await musicDecode(file),frames=await extractMusic(audio,job,p=>musicMessage('Analizando música · '+p+'%'));
+  if(job!==musicJob)return;if(frames.filter(Boolean).length<8)throw Error('No hay señal musical suficiente.');
+  const p={name:file.name.slice(0,200),duration:audio.duration,frames:MusicFollow.pack(frames)};
+  if(!putStore(musicProfileKey(),p))throw Error('No hay espacio para guardar la huella.');
+  musicProfile={...p,ref:MusicFollow.unpack(p.frames)};
+  resetMusicPlayer();musicUrl=URL.createObjectURL(file);const player=$('musicPlayer');player.src=musicUrl;player.hidden=false;
+  musicMessage('Huella guardada sin conexión. '+(readyMusic()?'Lista para seguir.':'Reproduce el audio y marca cada verso, o usa tiempos LRC.'));
+ }catch(e){if(job===musicJob)musicMessage(e.message,true)}
+ finally{if(job===musicJob){musicWorking=false;showMusic()}}
+};
+function musicAt(seconds){let index=0;while(index+1<musicMarks.length&&musicMarks[index+1]<=seconds+.35)index++;return index}
+function musicReseek(){
+ if(!musicTracker||!readyMusic())return;musicTracker.seek(position===0?0:musicMarks[position]||0);
+}
+function musicMatch(m,advance=true){
+ if(!m.locked){notice('Música · buscando coincidencia fiable…');return}
+ const seconds=m.seconds,index=musicAt(seconds);
+ if(advance&&!staticMode&&phase==='idle'&&index>=position&&index<=position+2)move(index);
+ notice('Música · '+Math.floor(seconds/60)+':'+String(Math.floor(seconds%60)).padStart(2,'0')+' · verso '+(index+1)+' · similitud '+Math.round(100*Math.max(0,m.score))+'%');
+}
+async function musicStart(){
+ if(phase==='rec'||musicWorking)return;
+ if(!readyMusic()){notice('Prepara el audio y las marcas en Editar letra → Musical.',true);const p=document.querySelector('aside');p.classList.add('open');$('edit').textContent='Volver';return}
+ if(musicWorking)return;
+ $('musicPlayer').pause();clearCue();closeEdit();desired=true;const id=++session;setButtons();showMusic();status('Iniciando música…');notice('Solicitando micrófono…');
+ musicTracker=new MusicFollow.Tracker(musicProfile.ref,position===0?0:musicMarks[position]);
+ try{
+  const ac=ctx=new AudioContext({sampleRate:MusicFollow.SR});if(ac.sampleRate!==MusicFollow.SR)throw Error('No se pudo obtener audio a 16 kHz.');await ac.resume();if(id!==session)return;
+  const mic=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+  if(id!==session){mic.getTracks().forEach(t=>t.stop());return}stream=mic;const src=ac.createMediaStreamSource(mic);node=ac.createScriptProcessor(MusicFollow.N,1,1);
+  node.onaudioprocess=e=>{if(id!==session||!musicTracker)return;const f=MusicFollow.feature(e.inputBuffer.getChannelData(0));const m=musicTracker.push(f);musicMatch(m)};
+  src.connect(node);node.connect(ac.destination);status('Escuchando música','live');notice('Empieza la interpretación desde el verso seleccionado.');
+  mic.getAudioTracks()[0].onended=()=>{if(session===id)fail('audio-capture')};
+ }catch(e){if(id===session){stop();notice('No se pudo iniciar seguimiento musical: '+e.message,true)}}
+}
+$('musicTest').onclick=async()=>{
+ const file=$('musicTestFile').files[0];if(!file||!readyMusic()){musicMessage('Elige otra grabación y prepara las marcas primero.',true);return}
+ const job=++musicJob;musicWorking=true;musicTestRunning=true;showMusic();const tracker=new MusicFollow.Tracker(musicProfile.ref,0);let lock=0,total=0,last=0;
+ try{
+  const audio=await musicDecode(file);await extractMusic(audio,job,p=>musicMessage('Probando grabación · '+p+'%'),f=>{const m=tracker.push(f);total++;if(m.locked){lock++;last=m.seconds}});
+  if(job===musicJob)musicMessage('Prueba local: '+Math.round(100*lock/Math.max(1,total))+'% de cuadros con coincidencia. Última posición: '+last.toFixed(1)+' s / verso '+(musicAt(last)+1)+'. No mide la precisión real.');
+ }catch(e){if(job===musicJob)musicMessage(e.message,true)}
+ finally{if(job===musicJob){musicWorking=false;musicTestRunning=false;showMusic()}}
 };
 
 const snapshot=readStore(SNAP,null);
 if(snapshot&&typeof snapshot.lyrics==='string'&&snapshot.lyrics.trim()){
  $('title').value=snapshot.title||'Sin título';$('lyrics').value=snapshot.lyrics;
- if(['browser','local','phones'].includes(snapshot.engine))$('engine').value=snapshot.engine;
+ if(['browser','local','phones','music'].includes(snapshot.engine))$('engine').value=snapshot.engine;
  if(Array.from($('lang').options).some(o=>o.value===snapshot.lang))$('lang').value=snapshot.lang;
  if(snapshot.font){$('font').value=snapshot.font;$('font').oninput({target:$('font')})}
 }
