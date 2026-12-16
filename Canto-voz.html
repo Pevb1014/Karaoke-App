@@ -47,6 +47,7 @@ body:not(.ready) .layout{display:flex;flex-direction:column}
 .stageArea .stage .sequence .lyric,.stageArea:fullscreen .stage .sequence .lyric{font-size:var(--size);line-height:1.22}
 .stageArea .stage .all{font-size:var(--size)}
 @media(max-width:960px){.stageArea .stage .sequence .lyric,.stageArea:fullscreen .stage .sequence .lyric{font-size:var(--size)}.toolbar label input{width:60%;touch-action:none}.toolbar label{white-space:nowrap}}
+@media(max-width:960px) and (max-height:720px) and (orientation:portrait){.stage{padding:8px 12px;gap:8px}.sequence{gap:8px}.stage .songTitle{font-size:11px}.toolbar{padding-bottom:max(8px,env(safe-area-inset-bottom,0px))}.repnav{padding-block:3px}.foot{padding-block:4px}}
 </style>
 </head>
 <body>
