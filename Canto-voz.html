@@ -30,6 +30,7 @@
     <div class="field"><label for="lyrics">Letra · un verso por línea</label><textarea id="lyrics" spellcheck="false" rows="9"></textarea></div>
     <div class="row"><button id="saveSong" class="primary">Guardar</button><button id="newSong">Nueva</button><button id="findLyrics" title="Busca en LRCLIB por título y artista">Buscar letra</button></div>
     <p class="note" id="songStatus" aria-live="polite"></p>
+    <ul id="lyricsResults" class="list" hidden></ul>
   </details>
 
   <details open class="card"><summary>Audio de la canción (MP3)</summary>
@@ -38,6 +39,8 @@
     <label class="check"><input type="checkbox" id="keepAudio" checked> Guardar el audio en el dispositivo (modo pista y marcar tiempos)</label>
     <p class="note" id="audioStatus" aria-live="polite"></p>
     <audio id="player" controls preload="metadata" hidden></audio>
+    <div class="field"><p class="note"><b>¿No tienes el archivo?</b> Grábala con el micrófono: ponla en otro aparato (YouTube, Spotify, radio) o grábala en el ensayo con la banda. Mientras graba puedes marcar cada verso con «Marcar verso» o la tecla M.</p>
+      <div class="row"><button id="recordRef">Grabar con el micrófono</button></div></div>
   </details>
 
   <details class="card" id="marksCard"><summary>Tiempos de los versos</summary>

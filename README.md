@@ -9,8 +9,10 @@ App web (PWA) que muestra la letra de una canción y la va avanzando sola mientr
    - crea una huella musical (~190 bytes por segundo) para seguir a la banda;
    - guarda el audio en el dispositivo (opcional);
    - busca en [LRCLIB](https://lrclib.net) la letra con el tiempo de cada verso, comprobando que la duración coincida.
-2. Si LRCLIB no tiene la canción: escribe la letra (un verso por línea) y, en **Tiempos de los versos**, reproduce el audio y pulsa **Marcar** (o la tecla M) al comenzar cada verso.
-3. Pulsa **Seguir**.
+   - ¿No tienes el archivo? **Grabar con el micrófono**: pon la canción en otro aparato (YouTube, Spotify, radio) o grábala en el ensayo; mientras graba puedes marcar cada verso con la tecla M.
+2. **Buscar letra** muestra las versiones encontradas en LRCLIB (con su duración y primer verso) para elegir la correcta.
+3. Si LRCLIB no tiene la canción: escribe la letra (un verso por línea) y, en **Tiempos de los versos**, reproduce el audio y pulsa **Marcar** (o la tecla M) al comenzar cada verso.
+4. Pulsa **Seguir**.
 
 Para armar un repertorio: **Repertorio → Agregar MP3…** acepta varios archivos a la vez. Con «Pasar sola a la siguiente canción», al terminar una canción carga la siguiente y sigue escuchando.
 

@@ -7,6 +7,7 @@ import { readTags } from './id3.js';
 import { analyze, pack, unpack, toBase64, fromBase64, FeatureExtractor, Smoother, Follower, N, HOP, HOP_S, SR } from './music-engine.js';
 import { words, canonical, sameLines } from './text-match.js';
 import { spanishPhones } from './phones.js';
+import { MicCapture } from './capture.js';
 import { MusicMode, TrackMode, BrowserVoiceMode, LocalVoiceMode, matchText, matchPhones } from './modes.js';
 import { migrateLegacy } from './migrate.js';
 
@@ -245,20 +246,91 @@ $('audioFile').onchange = async () => {
 };
 $('keepAudio').onchange = () => { app.settings.keepAudio = $('keepAudio').checked; saveSettings(); };
 
-/* ── Buscar letra para la canción actual ────────────────────────────── */
+/* ── Buscar letra para la canción actual: muestra opciones para elegir ─ */
 $('findLyrics').onclick = async () => {
-  const ed = readEditor();
-  if (ed.title === 'Sin título') { note('songStatus', 'Escribe el título (y mejor el artista) para buscar.', 'error'); return; }
-  note('songStatus', 'Buscando en LRCLIB…');
+  const ed = readEditor(), list = $('lyricsResults');
+  const q = [ed.title === 'Sin título' ? '' : ed.title, ed.artist].filter(Boolean).join(' ');
+  if (!q) { note('songStatus', 'Escribe el título (y mejor el artista) para buscar.', 'error'); return; }
+  note('songStatus', 'Buscando en LRCLIB…'); list.hidden = true;
   try {
-    const found = await lrclib.findForAudio({ title: ed.title, artist: ed.artist, duration: app.song.duration }) || (await lrclib.search(ed.title + ' ' + ed.artist))[0];
-    if (!found) { note('songStatus', 'No se encontró. Prueba en Repertorios → Buscar letras con otras palabras.', 'error'); return; }
-    const song = { ...app.song, ...ed };
-    const msg = applyLrclib(song, found, { ask: true });
-    await saveSong(song, { quiet: true }); await loadSong(song, { index: 0 });
-    note('songStatus', msg + ' (' + found.title + ' · ' + found.artist + ')', 'ok');
+    const dur = app.song.duration || 0;
+    const found = await lrclib.search(q);
+    // Primero las que tienen tiempos y duran lo mismo que el MP3 cargado.
+    const score = s => (s.marks ? 0 : 2) + (dur && s.duration ? Math.min(1, Math.abs(s.duration - dur) / 10) : 0.5);
+    found.sort((a, b) => score(a) - score(b));
+    if (!found.length) { note('songStatus', 'Sin resultados. Prueba con otras palabras, por ejemplo solo el título.', 'error'); return; }
+    note('songStatus', found.length + ' resultados. Elige la versión que corresponde' + (dur ? ' (tu audio dura ' + fmt(dur) + ')' : '') + '.');
+    list.replaceChildren(...found.map(f => {
+      const fits = dur && f.duration && Math.abs(f.duration - dur) <= 3;
+      const li = songItem({ ...f, fingerprint: null, hasAudio: false }, [['Usar', () => useFound(f), 'Usar ' + f.title]], { onOpen: () => useFound(f) });
+      const main = li.querySelector('.main'), extra = document.createElement('small');
+      extra.textContent = [f.duration ? fmt(f.duration) : '', fits ? '✓ misma duración que tu audio' : '', '«' + f.lyrics.split('\n')[0].slice(0, 60) + '…»'].filter(Boolean).join(' · ');
+      main.append(extra);
+      return li;
+    }));
+    list.hidden = false;
   } catch (e) { note('songStatus', e.message, 'error'); }
 };
+async function useFound(f) {
+  const ed = readEditor(), mine = canonical(ed.lyrics);
+  if (mine && mine !== canonical(f.lyrics) && !confirm('¿Reemplazar la letra actual por la de «' + f.title + '» (' + f.artist + ')?')) return;
+  const dur = app.song.duration, fits = f.marks && (!dur || !f.duration || Math.abs(f.duration - dur) <= 3);
+  const song = { ...app.song, title: ed.title === 'Sin título' ? f.title : ed.title, artist: ed.artist || f.artist, lyrics: f.lyrics, marks: fits ? f.marks : null, source: f.source };
+  await saveSong(song, { quiet: true }); await loadSong(song, { index: 0 });
+  $('lyricsResults').hidden = true;
+  note('songStatus', 'Letra guardada' + (fits ? ' con los tiempos de cada verso.' : f.marks ? '. Sus tiempos son de una versión de otra duración: márcalos con tu audio.' : '. No trae tiempos: márcalos con tu audio.'), 'ok');
+  if (!fits) $('marksCard').open = true;
+}
+
+/* ── Grabar la referencia con el micrófono ──────────────────────────── */
+function wavBlob(samples) {
+  const buf = new ArrayBuffer(44 + samples.length * 2), v = new DataView(buf);
+  const w = (o, str) => { for (let i = 0; i < str.length; i++) v.setUint8(o + i, str.charCodeAt(i)); };
+  w(0, 'RIFF'); v.setUint32(4, 36 + samples.length * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, SR, true); v.setUint32(28, SR * 2, true);
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, samples.length * 2, true);
+  for (let i = 0; i < samples.length; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, samples[i])) * 32767, true);
+  return new Blob([buf], { type: 'audio/wav' });
+}
+let recording = null;
+$('recordRef').onclick = async () => {
+  if (recording) return finishRecording();
+  if (app.song.fingerprint?.length && !confirm('Esta canción ya tiene audio de referencia. ¿Reemplazarlo con una grabación nueva?')) return;
+  stopFollowing(); player.pause();
+  const mic = new MicCapture(), blocks = [];
+  recording = { mic, blocks, started: 0, timer: 0 };
+  mic.onblock = b => { if (!recording.started) recording.started = performance.now(); blocks.push(b); if (blocks.length * HOP > SR * 1200) finishRecording(); };
+  mic.onended = () => finishRecording();
+  try { await mic.start(); } catch (e) { recording = null; note('audioStatus', 'No se pudo usar el micrófono: ' + e.message, 'error'); return; }
+  app.markDraft = []; app.stopwatch = 0; app.index = 0; render();
+  $('recordRef').textContent = 'Terminar grabación'; $('recordRef').classList.add('active');
+  $('marksCard').open = true; showMarks();
+  recording.timer = setInterval(() => note('audioStatus', '● Grabando · ' + fmt(blocks.length * HOP / SR) + ' · pulsa «Marcar verso» (o M) cuando empiece cada verso.'), 500);
+};
+const recordingTime = () => recording ? recording.blocks.length * HOP / SR : 0;
+async function finishRecording() {
+  const r = recording; if (!r) return;
+  recording = null; clearInterval(r.timer); r.mic.stop();
+  $('recordRef').textContent = 'Grabar con el micrófono'; $('recordRef').classList.remove('active');
+  const samples = new Float32Array(r.blocks.length * HOP);
+  r.blocks.forEach((b, i) => samples.set(b, i * HOP));
+  const duration = samples.length / SR;
+  if (duration < 5) { note('audioStatus', 'La grabación es muy corta.', 'error'); showMarks(); return; }
+  try {
+    note('audioStatus', 'Analizando la grabación…');
+    const frames = await analyze(samples, { onProgress: p => note('audioStatus', 'Analizando la grabación · ' + Math.round(p * 100) + '%') });
+    if (frames.filter(Boolean).length < 30) throw new Error('Casi no se escuchó música. Acerca el micrófono al parlante o a la banda.');
+    const song = { ...app.song, ...readEditor(), fingerprint: pack(frames), duration, audioName: 'Grabación ' + new Date().toLocaleDateString('es') };
+    if (song.title === 'Sin título' && app.song.title) song.title = app.song.title;
+    const d = app.markDraft;
+    song.marks = d.length === app.lines.length && d.length ? d.slice() : (song.marks && song.marks.at(-1) <= duration ? song.marks : null);
+    if (app.settings.keepAudio) { try { await store.audio.put(song.id, wavBlob(samples)); song.hasAudio = true; store.persist(); } catch { song.hasAudio = false; } }
+    await saveSong(song, { quiet: true }); await loadSong(song);
+    const ready = app.hasMarks();
+    note('audioStatus', 'Grabación lista (' + fmt(duration) + ').' + (ready ? ' Ya puedes pulsar Seguir.' : ' Faltan tiempos: reproduce la grabación y marca los versos.'), ready ? 'ok' : '');
+    if (!ready) $('marksCard').open = true;
+  } catch (e) { note('audioStatus', e.message, 'error'); showMarks(); }
+}
 
 /* ── Tiempos de los versos ──────────────────────────────────────────── */
 const player = $('player');
@@ -272,10 +344,10 @@ async function loadPlayer() {
   showMarks();
 }
 function showMarks() {
-  const total = app.lines.length, done = app.markDraft.length, complete = app.hasMarks();
-  $('marksStatus').textContent = !total ? 'Primero escribe la letra.' : complete ? 'Los ' + total + ' versos tienen tiempo. Reproduce el audio para comprobarlos.' : done + ' de ' + total + ' versos marcados.' + (player.hidden ? ' Sin audio: se usará cronómetro.' : '');
+  const total = app.lines.length, done = app.markDraft.length, complete = app.hasMarks() && !recording;
+  $('marksStatus').textContent = !total ? 'Primero escribe la letra.' : complete ? 'Los ' + total + ' versos tienen tiempo. Reproduce el audio para comprobarlos.' : done + ' de ' + total + ' versos marcados.' + (recording ? ' Grabando: marca cada verso al empezar.' : player.hidden ? ' Sin audio: se usará cronómetro.' : '');
   $('nextToMark').textContent = complete || !total ? '' : 'Siguiente: ' + (app.lines[done] || '');
-  $('markBtn').disabled = !total || complete;
+  $('markBtn').disabled = !total || (complete && !recording) || (recording && done >= total);
   $('undoMark').disabled = !done; $('clearMarks').disabled = !done;
   $('shiftEarlier').disabled = $('shiftLater').disabled = !complete;
 }
@@ -290,12 +362,13 @@ function markVerse() {
   if ($('markBtn').disabled) return;
   const d = app.markDraft;
   let t;
-  if (!player.hidden && player.src) t = player.currentTime;
+  if (recording) { if (!recording.started) return; t = recordingTime(); }
+  else if (!player.hidden && player.src) t = player.currentTime;
   else { if (!app.stopwatch) app.stopwatch = performance.now(); t = (performance.now() - app.stopwatch) / 1000; }
   if (d.length && t - d.at(-1) < 0.15) return;
   d.push(t);
   setIndex(d.length - 1);
-  if (d.length === app.lines.length) { app.stopwatch = 0; commitMarks(d.slice(), 'Tiempos completos y guardados.'); }
+  if (d.length === app.lines.length && !recording) { app.stopwatch = 0; commitMarks(d.slice(), 'Tiempos completos y guardados.'); }
   else showMarks();
 }
 $('markBtn').onclick = markVerse;
