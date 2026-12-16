@@ -1,5 +1,5 @@
 /* Canto en vivo - app offline. Change SHELL when releasing shell updates. */
-const SHELL='canto-app-shell-v2', RUNTIME='canto-app-runtime-v1', META='canto-app-meta-v1';
+const SHELL='canto-app-shell-v3', RUNTIME='canto-app-runtime-v1', META='canto-app-meta-v1';
 const root=new URL(self.registration.scope);
 const url=p=>new URL(p,root).href;
 const appFiles=['Canto-voz.html','manifest.webmanifest','local-engine.js','phone-engine.js','icon-192.png','icon-512.png'];

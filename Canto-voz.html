@@ -38,6 +38,15 @@ body:not(.ready) .layout{display:flex;flex-direction:column}
 #cuePanel{order:1;flex:none;background:#171c26;padding:8px 12px;border-block:1px solid #353c4c}#cuePanel[hidden],#cuePanel [hidden]{display:none}#cueHint{font-size:13px;color:#c4cedc;margin:4px 0}#cuePanel button,#cuePanel select{font-size:14px;min-width:0;width:auto;padding:8px}#cuePanel .row>*{flex:auto}.foot #cueToggle{min-height:36px;padding:6px 12px;color:var(--accent)}.foot .progress{min-width:30px}
 @media(max-height:510px) and (orientation:landscape){.stageArea{grid-template-rows:minmax(0,1fr) auto auto auto}#cuePanel{grid-column:1;grid-row:4}#cuePanel button,#cuePanel select{font-size:12px;padding:4px;min-height:36px}#cueHint{font-size:11px}}
 #offlinePanel{display:grid;gap:9px;border:1px solid var(--border);border-radius:10px;padding:12px}#offlinePanel [hidden]{display:none!important}#offlinePanel button{font-size:13px;min-height:40px;padding:8px}#offlineBadge{font-size:11px;color:var(--muted);white-space:nowrap}#offlineBadge.offline{color:#bbf76b}#offlineBadge.test{color:#ffd88a}.foot{gap:8px}#savedSongs{min-width:0} @media(max-width:960px){#offlineBadge{font-size:10px}.foot{gap:5px}.foot .progress{min-width:20px}}
+
+.repnav{display:flex;flex:none;gap:6px;align-items:center;padding:6px 12px;border-bottom:1px solid var(--border)}.repnav button{min-height:36px;padding:5px 12px}.repnav #openRep{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;gap:10px;color:var(--accent);background:transparent;border-color:transparent}.repnav #repLabel{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.repnav #repCount{white-space:nowrap;color:var(--muted);font-size:12px;font-weight:400}#repDialog{width:min(620px,calc(100% - 20px));max-height:calc(100dvh - 26px);padding:0;border:1px solid var(--border);border-radius:14px;background:var(--panel);color:var(--text);overflow:auto}#repDialog::backdrop{background:#080910bf}.rephead{display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;background:var(--panel);padding:12px 16px;border-bottom:1px solid var(--border);z-index:2}.rephead button{min-height:36px}.repcontent{padding:14px;display:grid;gap:14px}.reprow{display:flex;gap:6px;align-items:stretch}.reprow input,.reprow select{min-width:0;flex:1}.reprow button{flex:none;white-space:normal}.rep-select,.repsearch,#songEditor{display:grid;gap:8px}.rep-select label,#songEditor label{margin:0}.repitem{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px;align-items:center;padding:6px 0;border-bottom:1px solid var(--border)}.repitem .reptitle{text-align:left;background:transparent;border:1px solid transparent;min-width:0;padding:7px;overflow-wrap:anywhere}.repitem .reptitle small{display:block;color:var(--muted);font-weight:400}.repitem.active .reptitle{border-color:var(--accent);color:var(--accent)}.repactions{display:flex;gap:3px;flex-wrap:wrap;justify-content:flex-end}.repactions button{font-size:12px;padding:6px;min-height:36px}#repList,#searchResults{max-height:32vh;overflow:auto}#songEditor[hidden],#repFile[hidden]{display:none!important}#songEditor textarea{min-height:160px}.repfiles{border-top:1px solid var(--border);padding-top:10px}.repfiles button{flex:1}body:not(.ready) .repnav{display:none}#repStatus{color:var(--accent)}
+@media(max-width:960px){.repnav{padding:4px 8px}.repnav button{min-height:34px}.repcontent{padding:12px}.repitem{grid-template-columns:1fr}.repactions{justify-content:flex-start}.repactions button{min-height:38px}.repnav #openRep{font-size:13px}.repnav #repCount{font-size:11px}.repfiles button{font-size:13px}}
+@media(max-height:510px) and (orientation:landscape){.stageArea{grid-template-rows:auto minmax(0,1fr) auto auto auto}.repnav{grid-column:1;grid-row:1}.stage{grid-row:2}.toolbar{grid-row:1/6}.foot{grid-row:3}#voiceMessage{grid-row:4}#cuePanel{grid-row:5}}
+
+/* The text control governs actual font size on every viewport. Long lines wrap and the stage scrolls. */
+.stageArea .stage .sequence .lyric,.stageArea:fullscreen .stage .sequence .lyric{font-size:var(--size);line-height:1.22}
+.stageArea .stage .all{font-size:var(--size)}
+@media(max-width:960px){.stageArea .stage .sequence .lyric,.stageArea:fullscreen .stage .sequence .lyric{font-size:var(--size)}.toolbar label input{width:60%;touch-action:none}.toolbar label{white-space:nowrap}}
 </style>
 </head>
 <body>
@@ -64,6 +73,19 @@ Hasta volver a empezar</textarea></div>
 <p class="note errorText" id="error" role="alert"></p>
 </aside>
 <section class="stageArea" id="stageArea">
+<div class="repnav" aria-label="Navegación de canciones"><button id="songPrev" aria-label="Canción anterior" disabled>‹</button><button id="openRep"><span id="repLabel">Repertorio</span><span id="repCount"></span></button><button id="songNext" aria-label="Canción siguiente" disabled>›</button></div>
+<dialog id="repDialog" aria-labelledby="repHeading">
+<div class="rephead"><h2 id="repHeading">Repertorios</h2><button id="closeRep" aria-label="Cerrar repertorio">✕</button></div>
+<div class="repcontent">
+<div class="rep-select"><label for="repSelect">Repertorio</label><select id="repSelect"></select><div class="reprow"><input id="newRep" aria-label="Nombre del nuevo repertorio" placeholder="Nuevo repertorio"><button id="createRep">Crear</button></div></div>
+<div id="repList"></div>
+<div class="reprow"><button id="addCurrent">Agregar letra actual</button><button id="newSong">+ Letra manual</button></div>
+<div class="reprow"><select id="librarySong" aria-label="Canción guardada"><option value="">Canciones guardadas…</option></select><button id="addLibrary">Agregar</button></div>
+<section class="repsearch"><h2>Buscar letras</h2><form id="searchForm" class="reprow"><input id="querySong" aria-label="Título o artista" placeholder="Título o artista" required maxlength="180"><button id="searchSong" type="submit">Buscar</button></form><p id="searchStatus" class="note" aria-live="polite">LRCLIB · requiere Internet. Las letras agregadas quedan guardadas.</p><div id="searchResults"></div></section>
+<section id="songEditor" hidden><h2 id="songEditorTitle">Revisar canción</h2><label for="repSongTitle">Título</label><input id="repSongTitle" maxlength="250"><label for="repArtist">Artista (opcional)</label><input id="repArtist" maxlength="250"><label for="repLyrics">Letra · un verso por línea</label><textarea id="repLyrics" rows="7" spellcheck="false"></textarea><div class="reprow"><button id="cancelSong">Cancelar</button><button id="saveSong" class="primary">Guardar canción</button></div></section>
+<p id="repStatus" aria-live="polite" class="note"></p>
+<div class="reprow repfiles"><button id="exportRep">Exportar repertorio</button><button id="importRep">Importar JSON</button><input type="file" id="repFile" accept=".json,application/json" hidden></div>
+</div></dialog>
 <div id="voiceMessage" role="status" aria-live="polite" hidden></div><div class="toolbar">
 <button id="previous" title="Flecha izquierda">← Anterior</button><button id="next" title="Flecha derecha">Siguiente →</button><button id="reset">Inicio</button><button id="mode" aria-pressed="false">Letra completa</button>
 <span class="spacer"></span><label>Texto <input type="range" id="font" min="22" max="100" value="42"></label><button id="stageMic">Activar micrófono</button><button id="full">Pantalla completa</button>
@@ -344,7 +366,7 @@ $('rate').onchange=()=>{
 };
 $('recordCue').onclick=recordCue;$('tapCue').onclick=markCue;$('playCue').onclick=playCue;$('exitCue').onclick=clearCue;
 $('cueToggle').onclick=()=>{$('cuePanel').hidden=!$('cuePanel').hidden;$('cueToggle').textContent=$('cuePanel').hidden?'Ensayo':'Cerrar ensayo';if($('cuePanel').hidden)clearCue()};
-function load(){if(desired||phoneClip)stop();settle();const source=$('lyrics').value.trim();if(!source){$('error').textContent='Pega una letra antes de cargar.';return}lines=source.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);reference=lines.map(words);phoneRefs=lines.map(spanishPhones);pendingPhone=null;title=$('title').value.trim()||'Sin título';position=0;confirmed=false;lastInput='';$('all').textContent=source;$('error').textContent='';$('match').textContent='Letra cargada.';render();restoreCue();rememberSong();saveCurrent();closeEdit()}
+function load(preserveVoice=false){const source=$('lyrics').value.trim();if(!source){$('error').textContent='Pega una letra antes de cargar.';return}if(phoneClip||(desired&&preserveVoice!==true))stop();songEpoch++;browserFloor=browserResultCount;settle();lines=source.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);reference=lines.map(words);phoneRefs=lines.map(spanishPhones);pendingPhone=null;title=$('title').value.trim()||'Sin título';position=0;confirmed=false;lastInput='';$('all').textContent=source;$('error').textContent='';$('match').textContent='Letra cargada.';render();restoreCue();rememberSong();saveCurrent();syncRepSelection();closeEdit();if(desired)notice('Canción cambiada · escuchando…')}
 function render(){if(!staticMode)$('stage').scrollTop=0;const val=i=>lines[i]||'';$('songTitle').textContent=title;$('past').textContent=val(position);$('current').textContent=val(position+1);$('upcoming').textContent=val(position+2);$('later').textContent=val(position+3);$('more').textContent=val(position+4);$('last').textContent=val(position+5);$('count').textContent='Verso '+(position+1)+' de '+lines.length;$('bar').style.width=((position+1)/Math.max(1,lines.length)*100)+'%';$('previous').disabled=position===0;$('next').disabled=position>=lines.length-1}
 const track=document.querySelector('.sequence');
 let motion=[];
@@ -419,7 +441,7 @@ function prepareWorker(){
   if(d.error){localError('Error de '+engineName()+' · '+d.error);return}
   if(d.ready){ready=true;setButtons();markLocalReady(workerEngine);status(engineName()+' listo');notice('Modelo listo · activa el micrófono para empezar.');return}
   if(d.loading){notice('Preparando '+engineName()+' · '+d.loading);return}
-  busy=false;setButtons();if(d.id!==session)return;
+  busy=false;setButtons();if(d.id!==session||requestEpoch!==songEpoch)return;
   if(isPhone()&&(desired||phoneClip)){const test=phoneClip;phoneClip=false;setButtons();handlePhones(d.text,test);return}
   if(!desired)return;
   if(!d.text){notice('Escuchando · sin palabras claras');return}
@@ -440,10 +462,11 @@ async function localStart(){
  if(id!==session){mic.getTracks().forEach(t=>t.stop());return}
  stream=mic;mic.getAudioTracks()[0].onended=()=>{if(session===id)fail('audio-capture')};
  const src=ac.createMediaStreamSource(mic);
- const buffer=new Float32Array(65536);let filled=0,pending=0;
+ const buffer=new Float32Array(65536);let filled=0,pending=0,epoch=songEpoch;
  node=ac.createScriptProcessor(4096,1,1);
  node.onaudioprocess=e=>{
   if(id!==session)return;
+  if(epoch!==songEpoch){epoch=songEpoch;buffer.fill(0);filled=0;pending=0}
   const x=e.inputBuffer.getChannelData(0);
   buffer.copyWithin(0,x.length);buffer.set(x,buffer.length-x.length);
   pending+=x.length;filled=Math.min(buffer.length,filled+x.length);
@@ -453,7 +476,7 @@ async function localStart(){
   if(Math.sqrt(sum/24576)<.003){notice('Señal baja · acerca el micrófono a la voz');return}
   busy=true;status(engineName()+' · escuchando','live');
   const audio=buffer.slice(-filled);
-  worker.postMessage({audio,id,language:$('lang').value.split('-')[0]},[audio.buffer]);
+  requestEpoch=songEpoch;worker.postMessage({audio,id,language:$('lang').value.split('-')[0]},[audio.buffer]);
  };
  if(isPhone()){
  const hp=ac.createBiquadFilter(),lp=ac.createBiquadFilter();hp.type='highpass';hp.frequency.value=110;lp.type='lowpass';lp.frequency.value=6500;
@@ -495,7 +518,7 @@ $('phoneRun').onclick=async()=>{
  const samples=Math.min(decoded.length,12*16000),audio=new Float32Array(samples);
  for(let ch=0;ch<decoded.numberOfChannels;ch++){const x=decoded.getChannelData(ch);for(let i=0;i<samples;i++)audio[i]+=x[i]/decoded.numberOfChannels}
  if(ac.sampleRate!==16000)throw Error('No se pudo decodificar a 16 kHz');
- worker.postMessage({audio,id,language:'es'},[audio.buffer])
+ requestEpoch=songEpoch;worker.postMessage({audio,id,language:'es'},[audio.buffer])
  }catch(e){if(id===session){phoneClip=false;busy=false;setButtons();notice('Error de audio: '+e.message,true)}}finally{if(ac)ac.close().catch(()=>{})}
 };
 
@@ -537,7 +560,7 @@ function start(){
  if($('engine').value!=='browser')return localStart();
  if(testMode||!navigator.onLine){notice('El reconocimiento del navegador requiere Internet. Elige Whisper o Fonético si los preparaste, o usa Ensayo/manual.',true);return}
  if(!SR)return fail('unsupported');
- desired=true;lastInput='';setButtons();status('Iniciando…');notice('Solicitando acceso al micrófono…');
+ desired=true;lastInput='';browserFloor=0;browserResultCount=0;setButtons();status('Iniciando…');notice('Solicitando acceso al micrófono…');
  try{
  const r=new SR();recognition=r;r.lang=$('lang').value;r.continuous=true;r.interimResults=true;r.maxAlternatives=1;
  const active=()=>recognition===r&&desired;
@@ -545,7 +568,7 @@ function start(){
  r.onstart=()=>live('Escuchando · canta o lee un verso');
  r.onaudiostart=()=>live('Micrófono activo · esperando voz');
  r.onspeechstart=()=>live('Voz detectada…');
- r.onresult=e=>{if(!active())return;let parts=[];for(let k=Math.max(0,e.results.length-3);k<e.results.length;k++)parts.push(e.results[k][0].transcript);const text=parts.join(' ');handle(text);live((staticMode?'Letra completa':$('match').textContent.startsWith('Coincidencia:')?'Verso '+(position+1):'Sin coincidencia')+' · «'+text.slice(-55)+'»')};
+ r.onresult=e=>{if(!active())return;browserResultCount=e.results.length;let parts=[];for(let k=Math.max(browserFloor,e.results.length-3);k<e.results.length;k++)parts.push(e.results[k][0].transcript);const text=parts.join(' ');handle(text);live((staticMode?'Letra completa':$('match').textContent.startsWith('Coincidencia:')?'Verso '+(position+1):'Sin coincidencia')+' · «'+text.slice(-55)+'»')};
  r.onerror=e=>{if(active())fail(e.error)};
  r.onend=()=>{if(active())fail('ended')};
  timer=setTimeout(()=>{if(active())fail('timeout')},15000);r.start()
@@ -555,7 +578,7 @@ function toggleStatic(){settle();staticMode=!staticMode;clearCue();$('stage').cl
 async function full(){try{if(document.fullscreenElement)await document.exitFullscreen();else await $('stageArea').requestFullscreen()}catch(e){$('error').textContent='No se pudo activar pantalla completa: '+e.message}}
 $('load').onclick=load;$('start').onclick=start;$('stop').onclick=stop;$('previous').onclick=()=>manualCue(position-1);$('next').onclick=()=>manualCue(position+1);$('reset').onclick=()=>{lastInput='';clearCue();move(0)};$('mode').onclick=toggleStatic;$('full').onclick=full;$('stageMic').onclick=()=>desired?stop():start();$('font').oninput=e=>{document.documentElement.style.setProperty('--size',e.target.value+'px');if(initialized)saveCurrent()};
 $('simulate').onclick=()=>handle($('simulation').value,true);$('simulation').onkeydown=e=>{if(e.key==='Enter')handle(e.target.value,true)};$('lang').onchange=()=>{if(desired)stop();saveCurrent()};
-document.addEventListener('keydown',e=>{if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName))return;if(e.key==='ArrowLeft'||e.key==='ArrowUp'){e.preventDefault();manualCue(position-1)}if(e.key==='ArrowRight'||e.key==='ArrowDown'){e.preventDefault();manualCue(position+1)}if(e.key.toLowerCase()==='f')full()});
+document.addEventListener('keydown',e=>{if($('repDialog').open)return;if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName))return;if(e.key==='ArrowLeft'||e.key==='ArrowUp'){e.preventDefault();manualCue(position-1)}if(e.key==='ArrowRight'||e.key==='ArrowDown'){e.preventDefault();manualCue(position+1)}if(e.key.toLowerCase()==='f')full()});
 document.addEventListener('fullscreenchange',()=>$('full').textContent=document.fullscreenElement?'Salir de pantalla completa':'Pantalla completa');
 window.addEventListener('pagehide',stop);
 
@@ -563,6 +586,131 @@ const panel=document.querySelector('aside');
 function closeEdit(){panel.classList.remove('open');$('edit').textContent='Editar letra'}
 $('edit').onclick=()=>{if(panel.classList.toggle('open'))$('edit').textContent='Volver';else closeEdit()};
 if(innerWidth<=960){$('font').value=innerWidth<500?26:32;$('font').oninput({target:$('font')})}
+
+const REP='canto-repertoires-v1';
+const canonical=s=>String(s||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean).join('\n');
+const uid=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
+const validSong=s=>s&&typeof s.title==='string'&&s.title.trim()&&s.title.length<=250&&typeof s.lyrics==='string'&&s.lyrics.length<=100000&&canonical(s.lyrics);
+function readReps(){
+ const s=readStore(REP,null);
+ if(s&&Array.isArray(s.sets)&&s.sets.length&&s.sets.every(r=>r&&typeof r.id==='string'&&typeof r.name==='string'&&Array.isArray(r.songs)&&r.songs.every(x=>validSong(x)&&typeof x.id==='string')))return s;
+ const id=uid();return {active:id,song:null,sets:[{id,name:'Mi repertorio',songs:[]}]};
+}
+let repState=readReps(),editingSongId=null,searchSerial=0,searchAfter=0,songEpoch=0,requestEpoch=0,browserFloor=0,browserResultCount=0;
+const activeRep=()=>repState.sets.find(r=>r.id===repState.active)||repState.sets[0];
+const activeSong=()=>activeRep().songs.find(s=>s.id===repState.song);
+function repMessage(s,error=false){$('repStatus').textContent=s;$('repStatus').style.color=error?'#ffaeae':''}
+function mutateRep(fn){
+ const next=JSON.parse(JSON.stringify(repState));fn(next,next.sets.find(r=>r.id===next.active)||next.sets[0]);
+ if(!putStore(REP,next)){repMessage('No hay espacio para guardar. Exporta un respaldo o libera espacio.',true);return false}
+ repState=next;renderRep();return true;
+}
+function nodeButton(text,action,label){const b=document.createElement('button');b.type='button';b.textContent=text;if(label)b.setAttribute('aria-label',label);b.onclick=action;return b}
+function renderRep(){
+ const r=activeRep(),idx=r.songs.findIndex(s=>s.id===repState.song);
+ $('repLabel').textContent=r.name;$('repCount').textContent=idx>=0?(idx+1)+' de '+r.songs.length:r.songs.length+' canciones';
+ $('songPrev').disabled=idx<=0;$('songNext').disabled=!r.songs.length||idx===r.songs.length-1;
+ $('repSelect').replaceChildren(...repState.sets.map(x=>new Option(x.name,x.id)));$('repSelect').value=r.id;
+ const list=$('repList');list.replaceChildren();
+ if(!r.songs.length){const p=document.createElement('p');p.className='note';p.textContent='Repertorio vacío. Agrega una letra guardada, manual o buscada.';list.append(p)}
+ r.songs.forEach((song,i)=>{
+  const row=document.createElement('div');row.className='repitem'+(i===idx?' active':'');
+  const b=nodeButton((i+1)+'. '+song.title,()=>chooseSong(song.id),'Abrir '+song.title);b.className='reptitle';if(song.artist){const a=document.createElement('small');a.textContent=song.artist;b.append(a)}
+  const actions=document.createElement('div');actions.className='repactions';
+  const up=nodeButton('↑',()=>reorder(song.id,-1),'Subir '+song.title),down=nodeButton('↓',()=>reorder(song.id,1),'Bajar '+song.title);up.disabled=i===0;down.disabled=i===r.songs.length-1;
+  actions.append(up,down,nodeButton('Editar',()=>reviewSong(song),'Editar '+song.title),nodeButton('Quitar',()=>removeSong(song.id),'Quitar '+song.title));
+  row.append(b,actions);list.append(row);
+ });
+ const picker=$('librarySong');picker.replaceChildren(new Option('Canciones guardadas…',''),...getSongs().map((s,i)=>new Option(s.title,String(i))));
+}
+function syncRepSelection(){
+ const s=activeSong();if(s&&(s.title!==title||canonical(s.lyrics)!==lines.join('\n'))){mutateRep(n=>{n.song=null})}else renderRep();
+}
+function chooseSong(id,close=true){
+ const song=activeRep().songs.find(s=>s.id===id);if(!song)return;
+ if(!mutateRep(n=>{n.song=id}))return;
+ $('title').value=song.title;$('lyrics').value=song.lyrics;load(true);
+ if(close&&$('repDialog').open)$('repDialog').close();
+}
+function navigateSong(delta){
+ const r=activeRep(),i=r.songs.findIndex(s=>s.id===repState.song),next=i+delta;
+ if(next>=0&&next<r.songs.length)chooseSong(r.songs[next].id);
+}
+function reorder(id,delta){mutateRep((n,r)=>{const i=r.songs.findIndex(s=>s.id===id),j=i+delta;if(i>=0&&j>=0&&j<r.songs.length)[r.songs[i],r.songs[j]]=[r.songs[j],r.songs[i]]})}
+function removeSong(id){if(mutateRep((n,r)=>{r.songs=r.songs.filter(s=>s.id!==id);if(n.song===id)n.song=null})){if(editingSongId===id)closeSongEditor();repMessage('Canción retirada del repertorio. La letra cargada no se modifica.')}}
+function storeSong(song,existing=null){
+ if(!validSong(song)){repMessage('Escribe un título y una letra válida (máximo 100.000 caracteres).',true);return false}
+ const r=activeRep(),item={id:existing||uid(),title:song.title.trim(),artist:String(song.artist||'').trim().slice(0,250),lyrics:canonical(song.lyrics)};
+ if(r.songs.some(s=>s.id!==existing&&s.title===item.title&&canonical(s.lyrics)===item.lyrics)){repMessage('Esta canción ya está en el repertorio.',true);return false}
+ if(r.songs.length>=300&&!existing){repMessage('Límite de 300 canciones por repertorio.',true);return false}
+ const current=repState.song===existing&&!!existing;
+ if(!mutateRep((n,r)=>{if(existing){const i=r.songs.findIndex(s=>s.id===existing);if(i>=0)r.songs[i]=item;else r.songs.push(item)}else r.songs.push(item)}))return false;
+ if(current)chooseSong(item.id,false);
+ repMessage('Guardada en este dispositivo: '+item.title);return true;
+}
+function reviewSong(song={}){
+ editingSongId=song.id||null;$('repSongTitle').value=song.title||'';$('repArtist').value=song.artist||'';$('repLyrics').value=song.lyrics||'';
+ $('songEditorTitle').textContent=editingSongId?'Editar canción':'Revisar canción';$('songEditor').hidden=false;$('songEditor').scrollIntoView({block:'nearest'});$('repSongTitle').focus();
+}
+function closeSongEditor(){editingSongId=null;$('songEditor').hidden=true}
+$('openRep').onclick=()=>{renderRep();repMessage('');$('repDialog').showModal()};
+$('closeRep').onclick=()=>$('repDialog').close();
+$('songPrev').onclick=()=>navigateSong(-1);$('songNext').onclick=()=>navigateSong(1);
+$('repSelect').onchange=()=>{const id=$('repSelect').value;if(mutateRep(n=>{n.active=id;n.song=null}))closeSongEditor()};
+$('createRep').onclick=()=>{
+ const name=$('newRep').value.trim().slice(0,100);if(!name){repMessage('Escribe un nombre para el repertorio.',true);return}
+ if(repState.sets.length>=40){repMessage('Límite de 40 repertorios.',true);return}
+ const id=uid();if(mutateRep(n=>{n.sets.push({id,name,songs:[]});n.active=id;n.song=null})){$('newRep').value='';closeSongEditor();repMessage('Repertorio creado.')}
+};
+$('addCurrent').onclick=()=>storeSong({title,lyrics:lines.join('\n')});
+$('addLibrary').onclick=()=>{const key=$('librarySong').value,s=getSongs()[Number(key)];if(key!==''&&s)storeSong(s);else repMessage('Selecciona una letra guardada.',true)};
+$('newSong').onclick=()=>reviewSong();$('cancelSong').onclick=closeSongEditor;
+$('saveSong').onclick=()=>{if(storeSong({title:$('repSongTitle').value.trim(),artist:$('repArtist').value,lyrics:$('repLyrics').value},editingSongId))closeSongEditor()};
+function fromLRCLib(x){
+ if(!x||x.instrumental)return null;
+ const plain=typeof x.plainLyrics==='string'&&x.plainLyrics.trim()?x.plainLyrics:typeof x.syncedLyrics==='string'?x.syncedLyrics.replace(/^\s*(?:\[\d+:\d+(?:\.\d+)?\])+\s*/gm,''):'';
+ const song={title:String(x.trackName||x.name||'').trim(),artist:String(x.artistName||''),lyrics:canonical(plain)};
+ return validSong(song)?song:null;
+}
+$('searchForm').onsubmit=async e=>{
+ e.preventDefault();const q=$('querySong').value.trim();if(!q)return;
+ const list=$('searchResults');list.replaceChildren();const status=$('searchStatus');
+ if(testMode||!navigator.onLine){status.textContent='Sin Internet. Usa las letras guardadas o agrega una manualmente.';return}
+ if(Date.now()<searchAfter){status.textContent='Espera '+Math.ceil((searchAfter-Date.now())/1000)+' segundos antes de volver a buscar.';return}
+ const serial=++searchSerial;$('searchSong').disabled=true;status.textContent='Buscando…';
+ const ac=new AbortController(),t=setTimeout(()=>ac.abort(),15000);
+ try{
+  const url=new URL('https://lrclib.net/api/search');url.searchParams.set('q',q);
+  const res=await fetch(url.href,{signal:ac.signal,cache:'no-store',headers:{'Lrclib-Client':'Canto en vivo v3 (https://pevb1014.github.io/Karaoke-App/)'}});if(res.status===429){const wait=Math.max(1,Number(res.headers.get('Retry-After'))||60);searchAfter=Date.now()+wait*1000+Math.random()*wait*300;status.textContent='Límite de búsquedas. Espera '+Math.ceil((searchAfter-Date.now())/1000)+' segundos.';return}if(!res.ok)throw Error('HTTP '+res.status);
+  const data=await res.json();if(serial!==searchSerial)return;
+  const found=(Array.isArray(data)?data:[]).map(fromLRCLib).filter(Boolean).slice(0,20);
+  status.textContent=found.length?found.length+' resultados · elige uno para revisar.':'No se encontraron letras. Prueba otro título o artista, o pega la letra manualmente.';
+  found.forEach(s=>{const row=document.createElement('div');row.className='repitem';const b=nodeButton(s.title,()=>reviewSong(s));b.className='reptitle';const a=document.createElement('small');a.textContent=s.artist;b.append(a);row.append(b,nodeButton('Revisar',()=>reviewSong(s),'Revisar '+s.title));list.append(row)})
+ }catch(err){if(serial===searchSerial)status.textContent='No se pudo consultar LRCLIB. Comprueba Internet o pega la letra manualmente.'}
+ finally{clearTimeout(t);if(serial===searchSerial)$('searchSong').disabled=false}
+};
+function keyForLyrics(lyrics){let h=2166136261;for(const c of canonical(lyrics))h=Math.imul(h^c.charCodeAt(0),16777619);return 'cantoCue-'+(h>>>0)}
+function validTimes(times,lyrics){return Array.isArray(times)&&times.length===canonical(lyrics).split('\n').length-1&&times.length>0&&times.every(t=>Number.isFinite(t)&&t>=350&&t<=3600000)}
+$('exportRep').onclick=()=>{
+ const r=activeRep(),data={format:'canto-repertorio',version:1,name:r.name,songs:r.songs.map(s=>{const times=readStore(keyForLyrics(s.lyrics),{}).times;return {title:s.title,artist:s.artist,lyrics:s.lyrics,...(validTimes(times,s.lyrics)?{times}:{})}})};
+ const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+ a.href=url;a.download=(r.name.replace(/[^\p{L}\p{N} _-]/gu,'_')||'repertorio')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),3000);repMessage('Repertorio preparado para exportar.');
+};
+$('importRep').onclick=()=>$('repFile').click();
+$('repFile').onchange=async()=>{
+ const f=$('repFile').files[0];$('repFile').value='';if(!f)return;
+ try{
+  if(f.size>4000000)throw Error('Archivo demasiado grande.');
+  const data=JSON.parse(await f.text());
+  if(data.format!=='canto-repertorio'||data.version!==1||typeof data.name!=='string'||!data.name.trim()||!Array.isArray(data.songs)||data.songs.length>300||!data.songs.every(validSong))throw Error('Formato de repertorio inválido.');
+  if(repState.sets.length>=40)throw Error('Límite de repertorios alcanzado.');
+  const id=uid(),songs=data.songs.map(s=>({id:uid(),title:s.title.trim(),artist:String(s.artist||'').slice(0,250),lyrics:canonical(s.lyrics)}));
+  if(!mutateRep(n=>{n.sets.push({id,name:data.name.trim().slice(0,100),songs});n.active=id;n.song=null}))return;
+  let failed=false;data.songs.forEach(s=>{if(validTimes(s.times,s.lyrics)&&!readStore(keyForLyrics(s.lyrics),null)&&!putStore(keyForLyrics(s.lyrics),{times:s.times}))failed=true});
+  closeSongEditor();repMessage('Importadas '+songs.length+' canciones.'+(failed?' No se pudieron guardar algunos tiempos.':''));
+ }catch(e){repMessage('No se pudo importar: '+e.message,true)}
+};
+
 const snapshot=readStore(SNAP,null);
 if(snapshot&&typeof snapshot.lyrics==='string'&&snapshot.lyrics.trim()){
  $('title').value=snapshot.title||'Sin título';$('lyrics').value=snapshot.lyrics;
