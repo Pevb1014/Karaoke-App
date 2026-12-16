@@ -54,7 +54,7 @@ La música nos hace volar
 Seguimos nuestro camino
 Hasta volver a empezar</textarea></div>
 <button id="load" class="primary">Cargar letra</button>
-<div><label for="engine">Reconocimiento de voz</label><select id="engine"><option value="browser">Navegador</option><option value="local">Whisper local · ensayo en vivo</option></select><p class="note" id="engineInfo"></p></div><div><label for="lang">Idioma de reconocimiento</label><select id="lang"><option value="es-CO">Español (Colombia)</option><option value="es-ES">Español (España)</option><option value="en-US">Inglés</option><option value="pt-BR">Portugués</option></select></div>
+<div><label for="engine">Reconocimiento de voz</label><select id="engine"><option value="browser">Navegador</option><option value="local">Whisper local · ensayo en vivo</option><option value="phones">Fonético experimental · español</option></select><p class="note" id="engineInfo"></p><div id="phoneTest" hidden><label for="phoneAudio">Probar grabación local (primeros 12 segundos)</label><input type="file" id="phoneAudio" accept="audio/*"><button id="phoneRun" disabled>Analizar audio</button><p class="note">Prepara el modelo primero. No se sube el archivo.</p></div></div><div><label for="lang">Idioma de reconocimiento</label><select id="lang"><option value="es-CO">Español (Colombia)</option><option value="es-ES">Español (España)</option><option value="en-US">Inglés</option><option value="pt-BR">Portugués</option></select></div>
 <div class="row"><button id="start" class="primary">Activar micrófono</button><button id="stop" disabled>Detener</button></div>
 <p class="note" id="browserInfo">Una activación por sesión. Si se corta la escucha, pulsa Activar de nuevo. Chrome puede enviar el audio al servicio de reconocimiento por Internet. Este archivo no guarda grabaciones. Autoriza el micrófono al iniciar.</p>
 <div class="debug"><label>Últimas palabras detectadas</label><p id="heard">—</p><p id="match" class="note">Sin coincidencias todavía.</p></div>
@@ -79,11 +79,12 @@ Hasta volver a empezar</textarea></div>
 try{
  const {pipeline,env}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1');
  env.allowLocalModels=false;env.backends.onnx.wasm.numThreads=1;
- const model=await pipeline('automatic-speech-recognition','onnx-community/whisper-tiny',{device:'wasm',dtype:'q8',progress_callback:p=>{if(p.status==='progress'&&p.total)postMessage({loading:p.file.split('/').pop()+' '+Math.round(p.progress)+'%'})}});
+ const model=await pipeline('automatic-speech-recognition',PHONETIC?'onnx-community/wav2vec2-lv-60-espeak-cv-ft-ONNX':'onnx-community/whisper-tiny',{device:'wasm',dtype:'q8',progress_callback:p=>{if(p.status==='progress'&&p.total)postMessage({loading:p.file.split('/').pop()+' '+Math.round(p.progress)+'%'})}});
  self.onmessage=async({data})=>{
- try{const out=await model(data.audio,{language:data.language,task:'transcribe',max_new_tokens:48});postMessage({id:data.id,text:out.text.trim()})}
+ try{const out=await model(data.audio,PHONETIC?{}:{language:data.language,task:'transcribe',max_new_tokens:48});postMessage({id:data.id,text:out.text.trim()})}
  catch(e){postMessage({error:e.message})}
  };
+ if(PHONETIC){postMessage({loading:'Comprobando inferencia…'});await model(new Float32Array(16000),{})}
  postMessage({ready:true})
 }catch(e){postMessage({error:e.message})}
 })();
@@ -94,6 +95,71 @@ try{
 function words(s){return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9\s]/g,' ').trim().split(/\s+/).filter(Boolean)}
 function editDistance(a,b){let row=Array.from({length:b.length+1},(_,i)=>i);for(let i=1;i<=a.length;i++){let cur=[i];for(let j=1;j<=b.length;j++)cur[j]=Math.min(cur[j-1]+1,row[j]+1,row[j-1]+(a[i-1]===b[j-1]?0:1));row=cur}return row[b.length]}
 function similarity(a,b){if(a===b)return 1;if(Math.min(a.length,b.length)<4)return 0;const d=editDistance(a,b);return d===1?.78:d===2&&Math.min(a.length,b.length)>=7?.65:0}
+
+// Spanish (Latin American) approximate grapheme-to-phoneme mapping.
+// Shared symbols with the acoustic IPA stream; no service is called.
+function spanishPhones(text){
+ return text.toLowerCase().normalize('NFC').replace(/[áà]/g,'a').replace(/[éè]/g,'e').replace(/[íì]/g,'i').replace(/[óò]/g,'o').replace(/[úù]/g,'u')
+ .replace(/ch/g,'C').replace(/ll/g,'Y').replace(/rr/g,'R').replace(/ñ/g,'N')
+ .replace(/qu(?=[ei])/g,'k').replace(/gü(?=[ei])/g,'gw').replace(/gu(?=[ei])/g,'g')
+ .replace(/g(?=[ei])/g,'j').replace(/c(?=[ei])/g,'s').replace(/c/g,'k').replace(/z/g,'s')
+ .replace(/j/g,'J').replace(/v/g,'b').replace(/h/g,'').replace(/x/g,'ks').replace(/\by\b/g,'i').replace(/y/g,'Y')
+ .replace(/ü/g,'u').replace(/q/g,'k').replace(/[^a-zCYRNJ]/g,'').replace(/(.)\1+/g,'$1');
+}
+function acousticPhones(text){
+ return text.toLowerCase().replace(/<[^>]*>/g,'').normalize('NFD')
+ .replace(/t\s*[͜͡]?\s*[ʃɕ]/g,'C').replace(/d\s*[͜͡]?\s*[ʒʑ]/g,'Y')
+ .replace(/ɲ/g,'N').replace(/[ʎɟʝʒ]/g,'Y').replace(/[ɡɣɢ]/g,'g').replace(/[βʋv]/g,'b').replace(/[ðɖ]/g,'d')
+ .replace(/[ɾɹɻ]/g,'r').replace(/r̄/g,'R').replace(/[xχhɦ]/g,'J').replace(/[θʃʂʒz]/g,'s')
+ .replace(/[ŋɱ]/g,'n').replace(/[ɑɐæ]/g,'a').replace(/[ɛəɜɘ]/g,'e').replace(/[ɪɨɩ]/g,'i')
+ .replace(/[ɔɒɵ]/g,'o').replace(/[ʊʉ]/g,'u').replace(/[ʔ]/g,'').replace(/j/g,'Y').replace(/w/g,'u')
+ .replace(/[\u0300-\u036f]/g,'').replace(/[^a-zCYRNJ]/g,'').replace(/(.)\1+/g,'$1');
+}
+const vowel=c=>'aeiou'.includes(c);
+function phoneSimilarity(a,b){
+ if(a===b)return 1;
+ if(['rR','iY','uwh','sJ','bd','mn','kg'].some(group=>group.includes(a)&&group.includes(b)))return .45;
+ if(vowel(a)&&vowel(b))return .15;
+ return 0;
+}
+// Local alignment, weighted substitutions and gaps. Require the observed
+// suffix to end near the latest acoustic frame; silence never advances.
+function alignPhones(obs,ref){
+ const n=obs.length,m=ref.length,w=m+1;
+ const score=new Float32Array((n+1)*w),matches=new Uint16Array(score.length),cons=new Uint16Array(score.length),length=new Uint16Array(score.length),used=new Uint16Array(score.length);
+ let best=null;
+ for(let i=1;i<=n;i++)for(let j=1;j<=m;j++){
+  const k=i*w+j,sim=phoneSimilarity(obs[i-1],ref[j-1]);
+  const diag=score[k-w-1]+(sim===1?2:sim>.3?.7:-1.4),up=score[k-w]-1.05,left=score[k-1]-1.05;
+  const max=Math.max(0,diag,up,left);if(max===0)continue;
+  const isDiag=max===diag,p=isDiag?k-w-1:max===up?k-w:k-1;
+  score[k]=max;matches[k]=matches[p]+(isDiag&&sim===1?1:0);
+  cons[k]=cons[p]+(isDiag&&sim===1&&!vowel(ref[j-1])?1:0);
+  length[k]=length[p]+1;used[k]=used[p]+(max===left&&!isDiag?0:1);
+  const exact=matches[k],quality=exact/length[k];
+  if(i<n-3||exact<7||quality<.72||cons[k]<2||used[k]<7)continue;
+  const rank=max-1.5*(n-i);
+  if(!best||rank>best.rank)best={rank,exact,quality,cons:cons[k],end:i};
+ }
+ return best;
+}
+function locatePhones(raw,reference,current){
+ const obs=acousticPhones(raw).slice(-64);
+ if(obs.length<7||new Set(obs).size<4)return null;
+ const candidates=[];
+ reference.forEach((ref,index)=>{
+  const hit=alignPhones(obs,ref);if(!hit)return;
+  const delta=index-current,near=delta>=0&&delta<=2;
+  if(!near&&(hit.exact<11||hit.quality<.79))return;
+  candidates.push({...hit,index,rank:hit.rank-(delta<0?2:0)-Math.min(12,Math.abs(delta))*.32});
+ });
+ candidates.sort((a,b)=>b.rank-a.rank);
+ const first=candidates[0],next=candidates[1];
+ if(!first||first.index===current)return null;
+ if(next&&first.rank-next.rank<1.9)return null;
+ return first;
+}
+
 function findMatch(spoken,reference,current){
  const t=words(spoken).slice(-12);
  if(!t.length)return null;
@@ -214,7 +280,7 @@ $('rate').onchange=()=>{
 };
 $('recordCue').onclick=recordCue;$('tapCue').onclick=markCue;$('playCue').onclick=playCue;$('exitCue').onclick=clearCue;
 $('cueToggle').onclick=()=>{$('cuePanel').hidden=!$('cuePanel').hidden;$('cueToggle').textContent=$('cuePanel').hidden?'Ensayo':'Cerrar ensayo';if($('cuePanel').hidden)clearCue()};
-function load(){settle();const source=$('lyrics').value.trim();if(!source){$('error').textContent='Pega una letra antes de cargar.';return}lines=source.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);reference=lines.map(words);title=$('title').value.trim()||'Sin título';position=0;confirmed=false;lastInput='';$('all').textContent=source;$('error').textContent='';$('match').textContent='Letra cargada.';render();restoreCue();closeEdit()}
+function load(){if(desired||phoneClip)stop();settle();const source=$('lyrics').value.trim();if(!source){$('error').textContent='Pega una letra antes de cargar.';return}lines=source.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);reference=lines.map(words);phoneRefs=lines.map(spanishPhones);pendingPhone=null;title=$('title').value.trim()||'Sin título';position=0;confirmed=false;lastInput='';$('all').textContent=source;$('error').textContent='';$('match').textContent='Letra cargada.';render();restoreCue();closeEdit()}
 function render(){if(!staticMode)$('stage').scrollTop=0;const val=i=>lines[i]||'';$('songTitle').textContent=title;$('past').textContent=val(position);$('current').textContent=val(position+1);$('upcoming').textContent=val(position+2);$('later').textContent=val(position+3);$('more').textContent=val(position+4);$('last').textContent=val(position+5);$('count').textContent='Verso '+(position+1)+' de '+lines.length;$('bar').style.width=((position+1)/Math.max(1,lines.length)*100)+'%';$('previous').disabled=position===0;$('next').disabled=position>=lines.length-1}
 const track=document.querySelector('.sequence');
 let motion=[];
@@ -257,47 +323,54 @@ function move(i){
  });
 }
 function handle(text,simulate=false){text=text.trim();if(!text)return;$('heard').textContent=text.split(/\s+/).slice(-16).join(' ').slice(-180);const key=words(text).slice(-12).join(' ');if(!simulate&&key===lastInput)return;if(!simulate)lastInput=key;const m=findMatch(text,reference,position);if(!m){$('match').textContent='Sin coincidencia suficiente. Manteniendo posición.';return}if(!staticMode){if(phase==='rec'||phase==='pause')return;if(phase==='play'){if(m.index>position&&m.index<=position+2&&m.n>=2)manualCue(m.index)}else if(position!==m.index)move(m.index);if(simulate)closeEdit();$('match').textContent='Coincidencia: verso '+(m.index+1)+' · '+Math.round(m.base*100)+'% de similitud (estimada).'}else $('match').textContent='Coincidencia: verso '+(m.index+1)+' · modo estático, sin movimiento.'}
-let timer,session=0,stream,ctx,node,worker,ready=false,busy=false;
+let timer,session=0,stream,ctx,node,worker,ready=false,busy=false,workerEngine=null,phoneRefs=[],pendingPhone=null,phoneClip=false;
+const isPhone=()=>$("engine").value==="phones";
+const engineName=()=>isPhone()?"Fonético":"Whisper";
 function engineInfo(){
- const local=$('engine').value==='local';
+ const local=$('engine').value!=='browser';
+ $('phoneTest').hidden=!isPhone();
  $('browserInfo').hidden=local;setButtons();
- $('engineInfo').textContent=local?'Descarga inicial de varias decenas de MB. Usa Wi-Fi. El audio se procesa en este dispositivo y puede llevar unos segundos. Acerca el micrófono al cantante.':'Para ensayar con instrumentos puedes probar Whisper local.';
+ $('engineInfo').textContent=isPhone()?'Modelo acústico experimental para español. Descarga inicial de unos 318 MB. Recomendado: Wi-Fi y computador. Puede fallar con música o en móviles de poca memoria.':local?'Descarga inicial de varias decenas de MB. Usa Wi-Fi. El audio se procesa en este dispositivo y puede llevar unos segundos. Acerca el micrófono al cantante.':'Para ensayar con instrumentos puedes probar Whisper local.';
 }
-$('engine').onchange=()=>{stop();engineInfo()};
+$('engine').onchange=()=>{stop();if(worker)worker.terminate();worker=null;workerEngine=null;ready=false;busy=false;engineInfo()};
 function releaseAudio(){
- session++;
+ session++;pendingPhone=null;phoneClip=false;
  if(node){node.onaudioprocess=null;node.disconnect();node=null}
  if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
  if(ctx){ctx.close().catch(()=>{});ctx=null}
- if(worker&&!ready){worker.terminate();worker=null;busy=false}
+ if(worker&&!ready){worker.terminate();worker=null;workerEngine=null;busy=false}
 }
 function localError(msg){
  if(worker)worker.terminate();worker=null;ready=false;busy=false;
- stop();status('Whisper detenido','error');notice(msg+' Puedes usar Editar letra → Navegador o avanzar manualmente.',true)
+ stop();status(engineName()+' detenido','error');notice(msg+' Puedes usar Editar letra → Navegador o avanzar manualmente.',true)
 }
 function prepareWorker(){
  if(worker)return;
- const url=URL.createObjectURL(new Blob([$('workerCode').textContent],{type:'text/javascript'}));
+ workerEngine=$('engine').value;
+ const url=URL.createObjectURL(new Blob(['const PHONETIC='+JSON.stringify(workerEngine==='phones')+';\n',$('workerCode').textContent],{type:'text/javascript'}));
  const w=worker=new Worker(url,{type:'module'});URL.revokeObjectURL(url);
  w.onerror=e=>{if(worker===w)localError('No se pudo iniciar el motor local. Revisa la conexión o prueba Chrome en un computador.')};
  w.onmessage=({data:d})=>{
   if(worker!==w)return;
-  if(d.error){localError('Error de Whisper · '+d.error);return}
-  if(d.ready){ready=true;setButtons();status('Whisper listo');notice('Modelo listo · activa el micrófono para empezar.');return}
-  if(d.loading){notice('Preparando Whisper · '+d.loading);return}
-  busy=false;if(!desired||d.id!==session)return;
+  if(d.error){localError('Error de '+engineName()+' · '+d.error);return}
+  if(d.ready){ready=true;setButtons();status(engineName()+' listo');notice('Modelo listo · activa el micrófono para empezar.');return}
+  if(d.loading){notice('Preparando '+engineName()+' · '+d.loading);return}
+  busy=false;setButtons();if(d.id!==session)return;
+  if(isPhone()&&(desired||phoneClip)){const test=phoneClip;phoneClip=false;setButtons();handlePhones(d.text,test);return}
+  if(!desired)return;
   if(!d.text){notice('Escuchando · sin palabras claras');return}
   handle(d.text);notice((staticMode?'Letra completa':$('match').textContent.startsWith('Coincidencia:')?'Verso '+(position+1):'Sin coincidencia')+' · «'+d.text.slice(-65)+'»');
  };
 }
 async function localStart(){
  if(!ready){
-  closeEdit();status('Preparando Whisper…');notice('Descargando el modelo local. Al terminar, pulsa Activar micrófono.');
+  closeEdit();status('Preparando '+engineName()+'…');notice('Descargando el modelo local. Al terminar, pulsa Activar micrófono.');
   try{prepareWorker()}catch(e){localError(e.message)}return
  }
  closeEdit();const id=++session;desired=true;lastInput='';setButtons();status('Iniciando…');notice('Solicitando micrófono…');
  try{
  const ac=ctx=new AudioContext({sampleRate:16000});
+ if(ac.sampleRate!==16000)throw Error('No se pudo obtener audio a 16 kHz');
  await ac.resume();if(id!==session)return;
  const mic=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:false,noiseSuppression:false,autoGainControl:true}});
  if(id!==session){mic.getTracks().forEach(t=>t.stop());return}
@@ -314,13 +387,53 @@ async function localStart(){
   pending=0;let sum=0;
   for(let k=buffer.length-24576;k<buffer.length;k++)sum+=buffer[k]*buffer[k];
   if(Math.sqrt(sum/24576)<.003){notice('Señal baja · acerca el micrófono a la voz');return}
-  busy=true;status('Whisper · escuchando','live');
+  busy=true;status(engineName()+' · escuchando','live');
   const audio=buffer.slice(-filled);
   worker.postMessage({audio,id,language:$('lang').value.split('-')[0]},[audio.buffer]);
  };
- src.connect(node);node.connect(ac.destination);status('Whisper · escuchando','live');notice('Escuchando · canta un verso…');
+ if(isPhone()){
+ const hp=ac.createBiquadFilter(),lp=ac.createBiquadFilter();hp.type='highpass';hp.frequency.value=110;lp.type='lowpass';lp.frequency.value=6500;
+ src.connect(hp);hp.connect(lp);lp.connect(node)
+ }else src.connect(node);
+ node.connect(ac.destination);status(engineName()+' · escuchando','live');notice('Escuchando · canta un verso…');
  }catch(e){if(id!==session)return;if(e.name==='NotAllowedError')fail('not-allowed');else localError('No se pudo captar audio · '+e.message)}
 }
+
+
+function handlePhones(text,test=false){
+ text=String(text||'').trim();
+ $('heard').textContent=text.slice(-180)||'—';
+ if(!text){pendingPhone=null;notice('Sin fonemas claros · posición conservada');return}
+ const m=locatePhones(text,phoneRefs,position);
+ if(!m){pendingPhone=null;notice('Fonemas detectados · sin cambio fiable: '+text.slice(-70));$('match').textContent='Sin coincidencia fonética suficiente';return}
+ if(!test&&Math.abs(m.index-position)>2){
+  if(!pendingPhone||Math.abs(pendingPhone.index-m.index)>1||performance.now()-pendingPhone.at>12000){pendingPhone={index:m.index,at:performance.now()};notice('Posible salto al verso '+(m.index+1)+' · esperando confirmación');return}
+ }
+ pendingPhone=null;
+ $('match').textContent='Coincidencia fonética: verso '+(m.index+1)+' · '+Math.round(m.quality*100)+'% de coincidencia de sonidos';
+ if(!staticMode&&phase!=='rec'&&phase!=='pause'){
+  if(phase==='play'){if(m.index>position&&m.index<=position+2)manualCue(m.index)}
+  else move(m.index);
+ }
+ notice('Fonemas · verso '+(m.index+1)+' · «'+text.slice(-65)+'»');
+}
+$('phoneRun').onclick=async()=>{
+ const f=$('phoneAudio').files[0];
+ if(!f){notice('Selecciona una grabación de audio.',true);return}
+ if(f.size>50*1024*1024){notice('Selecciona un archivo menor de 50 MB.',true);return}
+ if(!ready||busy||desired||!isPhone())return;
+ const id=++session;phoneClip=true;busy=true;setButtons();notice('Analizando grabación local…');closeEdit();
+ let ac;
+ try{
+ ac=new AudioContext({sampleRate:16000});
+ const decoded=await ac.decodeAudioData(await f.arrayBuffer());
+ if(id!==session)return;
+ const samples=Math.min(decoded.length,12*16000),audio=new Float32Array(samples);
+ for(let ch=0;ch<decoded.numberOfChannels;ch++){const x=decoded.getChannelData(ch);for(let i=0;i<samples;i++)audio[i]+=x[i]/decoded.numberOfChannels}
+ if(ac.sampleRate!==16000)throw Error('No se pudo decodificar a 16 kHz');
+ worker.postMessage({audio,id,language:'es'},[audio.buffer])
+ }catch(e){if(id===session){phoneClip=false;busy=false;setButtons();notice('Error de audio: '+e.message,true)}}finally{if(ac)ac.close().catch(()=>{})}
+};
 
 function notice(msg,warn=false){
  const el=$('voiceMessage');el.textContent=msg;el.hidden=!msg;el.className=warn?'warn':'';
@@ -328,7 +441,8 @@ function notice(msg,warn=false){
 }
 function setButtons(){
  $('start').disabled=desired;$('stop').disabled=!desired;$('stageMic').disabled=false;
- const label=$('engine').value==='local'&&!ready?'Preparar Whisper':'Activar micrófono';
+ const label=$('engine').value!=='browser'&&!ready?'Preparar '+engineName():'Activar micrófono';
+ $('phoneRun').disabled=!isPhone()||!ready||desired||busy||phoneClip;
  $('start').textContent=label;$('stageMic').textContent=desired?'Detener micrófono':label;
 }
 function stop(){
@@ -353,9 +467,9 @@ function fail(code){
  status('Voz inactiva','error');notice((messages[code]||'No se pudo iniciar el reconocimiento.')+' ('+code+')',true)
 }
 function start(){
- if(phase==="rec")return;
+ if(phase==="rec"||phoneClip||busy)return;
  if(desired)return;
- if($('engine').value==='local')return localStart();
+ if($('engine').value!=='browser')return localStart();
  if(!SR)return fail('unsupported');
  desired=true;lastInput='';setButtons();status('Iniciando…');notice('Solicitando acceso al micrófono…');
  try{
