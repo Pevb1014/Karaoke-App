@@ -79,32 +79,42 @@ function words(s){return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036
 function editDistance(a,b){let row=Array.from({length:b.length+1},(_,i)=>i);for(let i=1;i<=a.length;i++){let cur=[i];for(let j=1;j<=b.length;j++)cur[j]=Math.min(cur[j-1]+1,row[j]+1,row[j-1]+(a[i-1]===b[j-1]?0:1));row=cur}return row[b.length]}
 function similarity(a,b){if(a===b)return 1;if(Math.min(a.length,b.length)<4)return 0;const d=editDistance(a,b);return d===1?.78:d===2&&Math.min(a.length,b.length)>=7?.65:0}
 function findMatch(spoken,reference,current){
- const t=words(spoken).slice(-12);if(t.length<2)return null;
- const candidates=[];
- reference.forEach((line,index)=>{
+ const t=words(spoken).slice(-12);
+ if(!t.length)return null;
+ const common=new Set('que para como con por una unos las los del pero este esta todo cuando donde porque'.split(' '));
+ const useful=w=>w.length>=3&&!common.has(w);
+ const hits=[];
+ for(let index=0;index<reference.length;index++){
+  const line=reference[index],delta=index-current;
+  const near=delta>=0&&delta<=3;
   let best=null;
-  for(let n=2;n<=Math.min(t.length,line.length,9);n++){
-   const tail=t.slice(-n);
-   for(let start=0;start<=line.length-n;start++){
-    const scores=tail.map((w,k)=>similarity(w,line[start+k]));
-    const exact=scores.filter(s=>s===1).length;
-    const ratio=scores.reduce((a,b)=>a+b,0)/n;
-    if(ratio<.82||exact<2||scores[n-1]<.65)continue;
-    const base=ratio*.65+Math.min(n/5,1)*.23+Math.min(n/line.length,1)*.12;
-    const distance=Math.abs(index-current);
-    const rank=base-Math.min(distance,12)*.009+(index===current+1?.015:0);
-    if(!best||rank>best.rank)best={index,rank,base,n,ratio};
+  for(let end=t.length-1;end>=Math.max(0,t.length-2);end--){
+   for(let j=0;j<line.length;j++){
+    const last=similarity(t[end],line[j]);if(last<.75)continue;
+    let a=end,b=j,count=1,strong=useful(line[j])?1:0,exact=last===1?1:0,weight=last,gaps=0;
+    while(a>0&&b>0){
+     let pair=null;
+     for(let x=1;x<=Math.min(3,a);x++)for(let y=1;y<=Math.min(4,b);y++){
+      const sim=similarity(t[a-x],line[b-y]);
+      if(!sim)continue;
+      const score=sim-.13*(x+y-2);
+      if(!pair||score>pair.score)pair={x,y,sim,score};
+     }
+     if(!pair)break;
+     a-=pair.x;b-=pair.y;gaps+=pair.x+pair.y-2;
+     count++;strong+=+useful(line[b]);exact+=+(pair.sim===1);weight+=pair.sim;
+    }
+    const single=count===1&&near&&delta<=2&&end===t.length-1&&exact&&strong&&line[j].length>=6&&reference.filter(row=>row.includes(line[j])).length===1;
+    if(!single&&(count<2||!exact||!strong||(!near&&(count<3||exact<2||end!==t.length-1))))continue;
+    if(count===2&&gaps>0&&strong<2)continue;
+    const rank=weight+.38*strong-.13*gaps-.07*Math.min(10,Math.abs(delta))-(delta<0?.55:0)-(t.length-1-end)*2;
+    if(!best||rank>best.rank)best={index,rank,base:weight/(count+.25*gaps),n:count};
    }
   }
-  if(best)candidates.push(best);
- });
- candidates.sort((a,b)=>b.rank-a.rank);
- const first=candidates[0];if(!first||first.base<.78)return null;
- const tied=candidates.find(c=>c.index!==first.index&&Math.abs(c.base-first.base)<.018&&Math.abs(c.index-current)===Math.abs(first.index-current));
- if(tied && first.index!==current && first.index!==current+1)return null;
- // Un salto distante necesita evidencias más fuertes que la progresión natural.
- if(Math.abs(first.index-current)>2&&(first.n<3||first.base<.87))return null;
- return first;
+  if(best)hits.push(best);
+ }
+ hits.sort((a,b)=>b.rank-a.rank);
+ return hits[0]||null;
 }
 const $=id=>document.getElementById(id);
 let confirmed=false;let lines=[],reference=[],position=0,title='',staticMode=false,desired=false,recognition=null,lastInput='',restartTimer=null;
@@ -193,7 +203,7 @@ function start(){
  r.onstart=()=>live('Escuchando · canta o lee un verso');
  r.onaudiostart=()=>live('Micrófono activo · esperando voz');
  r.onspeechstart=()=>live('Voz detectada…');
- r.onresult=e=>{if(!active())return;let parts=[];for(let k=Math.max(0,e.results.length-3);k<e.results.length;k++)parts.push(e.results[k][0].transcript);const text=parts.join(' ');handle(text);live('Se escuchó «'+text.slice(-60)+'»')};
+ r.onresult=e=>{if(!active())return;let parts=[];for(let k=Math.max(0,e.results.length-3);k<e.results.length;k++)parts.push(e.results[k][0].transcript);const text=parts.join(' ');handle(text);live((staticMode?'Letra completa':$('match').textContent.startsWith('Coincidencia:')?'Verso '+(position+1):'Sin coincidencia')+' · «'+text.slice(-55)+'»')};
  r.onerror=e=>{if(active())fail(e.error)};
  r.onend=()=>{if(active())fail('ended')};
  timer=setTimeout(()=>{if(active())fail('timeout')},15000);r.start()
