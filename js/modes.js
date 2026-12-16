@@ -1,0 +1,246 @@
+// Formas de seguir la letra. Todas comparten la misma interfaz:
+//   start() · stop() · songChanged() · seek(index) · running
+// y se comunican con la app mediante `app.follow(index, info)`,
+// `app.progress(fraction)`, `app.say(texto)` y `app.songEnded()`.
+import { MicCapture } from './capture.js';
+import { FeatureExtractor, Smoother, Follower, VerseCursor, N, HOP, HOP_S, unpack } from './music-engine.js';
+import { findMatch } from './text-match.js';
+import { locatePhones } from './phones.js';
+
+const clock = () => performance.now();
+const fmt = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+
+/* ── Música en vivo: micrófono + huella de la grabación ─────────────── */
+export class MusicMode {
+  constructor(app) { this.app = app; this.running = false; this.mic = null; }
+  get ready() { const s = this.app.song; return !!(s?.fingerprint?.length && this.app.hasMarks()); }
+  why() {
+    const s = this.app.song;
+    if (!s?.fingerprint?.length) return 'Carga el MP3 de esta canción (Canción → Audio) para crear su huella musical.';
+    if (!this.app.hasMarks()) return 'Faltan los tiempos de los versos: márcalos mientras suena el MP3, o búscalos en LRCLIB.';
+    return '';
+  }
+  build(startIndex) {
+    const s = this.app.song;
+    this.follower = null; this.cursor = null;
+    if (!this.ready) { this.app.say(this.why(), true); return; }
+    const marks = s.marks, opts = this.app.settings;
+    this.follower = new Follower(unpack(s.fingerprint), {
+      autoKey: opts.key === 'auto', shift: opts.key === 'auto' ? 0 : ((Number(opts.key) % 12) + 12) % 12,
+      startSeconds: startIndex > 0 ? marks[startIndex] : 0, startSpread: startIndex > 0 ? 1.5 : 4,
+    });
+    this.cursor = new VerseCursor(marks, { lead: opts.lead });
+    this.cursor.set(startIndex);
+    this.sm.reset();
+    this.endedAt = 0; this.nearEnd = false; this.locked = false;
+  }
+  async start() {
+    if (this.running) return;
+    this.fx = new FeatureExtractor(); this.sm = new Smoother();
+    this.ring = new Float32Array(N); this.lastSay = 0;
+    this.build(this.app.index);
+    this.mic = new MicCapture();
+    this.mic.onblock = b => this.block(b);
+    this.mic.onended = () => this.app.fail('audio-capture');
+    this.running = true;
+    try { await this.mic.start(); } catch (e) { this.running = false; throw e; }
+    this.app.say(this.follower ? 'Escuchando la música… empieza a tocar.' : this.why(), !this.follower);
+  }
+  block(b) {
+    this.ring.copyWithin(0, HOP); this.ring.set(b, N - HOP);
+    if (!this.follower) return;
+    const est = this.follower.push(this.sm.push(this.fx.compute(this.ring)));
+    const v = this.cursor.update(est);
+    if (v != null) this.app.follow(v, { source: 'music' });
+    if (est.locked && !est.silent) {
+      this.app.progress(this.cursor.progress(est.seconds));
+      if (!this.locked) { this.locked = true; this.app.say(''); }
+    }
+    this.checkEnd(est);
+    const t = clock();
+    if (t - this.lastSay > 400) {
+      this.lastSay = t;
+      const shift = est.shift ? ' · tono ' + (est.shift > 6 ? est.shift - 12 : '+' + est.shift) : '';
+      this.app.status(est.silent ? 'Esperando música…' : est.locked ? 'Siguiendo · ' + fmt(est.seconds) + shift : 'Buscando la posición…', est.locked ? 'live' : '');
+    }
+  }
+  // Fin de la canción: pasó el último verso, llegó al final de la huella y
+  // luego hubo silencio (o cambió la música) durante ~2,5 s.
+  checkEnd(est) {
+    const s = this.app.song, total = this.follower.M * HOP_S;
+    if (est.locked && !est.silent && est.seconds > Math.max(s.marks.at(-1), total - 8)) this.nearEnd = true;
+    if (!this.nearEnd) return;
+    if (est.silent || !est.locked) { if (!this.endedAt) this.endedAt = clock(); else if (clock() - this.endedAt > 2500) { this.nearEnd = false; this.endedAt = 0; this.app.songEnded(); } }
+    else this.endedAt = 0;
+  }
+  songChanged() { if (this.running) { this.build(0); if (this.follower) this.app.say('Canción cambiada · escuchando…'); } }
+  seek(index) {
+    if (!this.follower) return;
+    this.follower.seek(this.app.song.marks[index], 1.5); this.cursor.set(index); this.nearEnd = false; this.endedAt = 0;
+  }
+  stop() { this.running = false; this.mic?.stop(); this.mic = null; this.follower = null; }
+}
+
+/* ── Pista: reproduce el MP3 guardado; la letra va exacta ──────────── */
+export class TrackMode {
+  constructor(app, player) { this.app = app; this.player = player; this.running = false; this.url = null; this.loop = this.loop.bind(this); }
+  get ready() { return this.app.hasMarks(); }
+  why() { return this.app.hasMarks() ? '' : 'Faltan los tiempos de los versos de esta canción.'; }
+  async load() {
+    const s = this.app.song;
+    if (this.url) { URL.revokeObjectURL(this.url); this.url = null; }
+    const blob = s?.id ? await this.app.getAudio(s.id) : null;
+    this.silent = !blob;
+    if (blob) { this.url = URL.createObjectURL(blob); this.player.src = this.url; }
+    else this.player.removeAttribute('src');
+    this.t0 = 0; this.offset = 0;
+  }
+  now() { return this.silent ? this.offset + (this.t0 ? (clock() - this.t0) / 1000 : 0) : this.player.currentTime; }
+  async start() {
+    if (!this.ready) { this.app.say(this.why(), true); return false; }
+    await this.load();
+    this.running = true;
+    this.cursor = new VerseCursor(this.app.song.marks, { lead: this.app.settings.lead });
+    await this.seek(this.app.index, true);
+    this.app.say(this.silent ? 'Sin audio guardado: avance por tiempos (ensayo).' : 'Reproduciendo la pista.');
+    requestAnimationFrame(this.loop);
+    return true;
+  }
+  async play() {
+    if (this.silent) { this.t0 = clock(); return; }
+    try { await this.player.play(); } catch (e) { this.app.say('No se pudo reproducir: ' + e.message, true); this.stop(); this.app.stopped(); }
+  }
+  async seek(index, autoplay = false) {
+    if (!this.running) return;
+    const target = index > 0 ? Math.max(0, this.app.song.marks[index] - 0.6) : 0;
+    this.cursor?.set(index);
+    if (this.silent) { this.offset = target; this.t0 = clock(); }
+    else { this.player.currentTime = target; if (autoplay) await this.play(); }
+  }
+  loop() {
+    if (!this.running) return;
+    const t = this.now(), lead = this.app.settings.lead;
+    const v = this.cursor.verseAt(t + lead);
+    if (v !== this.app.index) { this.cursor.set(v); this.app.follow(v, { source: 'track' }); }
+    this.app.progress(this.cursor.progress(t));
+    this.app.status((this.silent ? 'Ensayo · ' : 'Pista · ') + fmt(t), 'live');
+    const end = this.silent ? this.app.song.marks.at(-1) + 6 : null;
+    if ((this.silent && t > end) || (!this.silent && this.player.ended)) { this.running = false; this.app.songEnded(); return; }
+    requestAnimationFrame(this.loop);
+  }
+  async songChanged() {
+    if (!this.running) return;
+    this.running = false; this.player.pause();
+    if (await this.start() === false) this.app.stopped();
+  }
+  stop() { this.running = false; this.player.pause(); }
+}
+
+/* ── Voz: reconocimiento del navegador (requiere Internet) ─────────── */
+export class BrowserVoiceMode {
+  constructor(app) { this.app = app; this.running = false; this.SR = window.SpeechRecognition || window.webkitSpeechRecognition; }
+  get ready() { return !!this.SR; }
+  why() { return this.SR ? '' : 'Este navegador no tiene reconocimiento de voz. Usa Chrome o elige Música en vivo.'; }
+  async start() {
+    if (!this.SR) throw Object.assign(new Error(this.why()), { code: 'unsupported' });
+    if (!navigator.onLine) throw Object.assign(new Error('El reconocimiento del navegador necesita Internet. Usa Música en vivo o Whisper local.'), { code: 'network' });
+    this.running = true; this.restarts = 0; this.last = '';
+    this.open();
+  }
+  open() {
+    const r = this.rec = new this.SR();
+    r.lang = this.app.settings.lang; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
+    const mine = () => this.rec === r && this.running;
+    r.onstart = () => { if (mine()) { this.app.status('Escuchando la voz', 'live'); this.app.say('Escuchando · canta un verso'); } };
+    r.onresult = e => {
+      if (!mine()) return;
+      this.restarts = 0;
+      const parts = [];
+      for (let k = Math.max(0, e.results.length - 3); k < e.results.length; k++) parts.push(e.results[k][0].transcript);
+      this.app.heard(parts.join(' '));
+    };
+    r.onerror = e => {
+      if (!mine()) return;
+      if (e.error === 'no-speech' || e.error === 'aborted') return; // onend reinicia
+      this.running = false; this.app.fail(e.error);
+    };
+    // Chrome corta la escucha cada cierto tiempo: se reanuda sola.
+    r.onend = () => {
+      if (!mine()) return;
+      if (++this.restarts > 8) { this.running = false; this.app.fail('ended'); return; }
+      setTimeout(() => { if (mine()) try { r.start(); } catch { this.open(); } }, 150);
+    };
+    r.start();
+  }
+  songChanged() {}
+  seek() {}
+  stop() { this.running = false; const r = this.rec; this.rec = null; try { r?.abort(); } catch { /* ya cerrado */ } }
+}
+
+/* ── Voz local: Whisper o modelo fonético en un worker ─────────────── */
+const workers = {};
+export class LocalVoiceMode {
+  constructor(app, kind) { this.app = app; this.kind = kind; this.running = false; this.name = kind === 'phones' ? 'Fonético' : 'Whisper'; }
+  get ready() { return workers[this.kind]?.ready === true; }
+  why() { return ''; }
+  prepare() {
+    if (workers[this.kind]) return workers[this.kind].promise;
+    const w = { worker: new Worker(new URL('../asr-worker.js?mode=' + this.kind, import.meta.url), { type: 'module' }), ready: false };
+    workers[this.kind] = w;
+    w.promise = new Promise((resolve, reject) => {
+      w.worker.onerror = e => { delete workers[this.kind]; w.worker.terminate(); reject(new Error(e.message || 'No se pudo iniciar el modelo local.')); };
+      w.worker.onmessage = ({ data: d }) => {
+        if (d.fatal) { delete workers[this.kind]; w.worker.terminate(); reject(new Error(d.fatal)); return; }
+        if (d.loading) { this.app.say('Preparando ' + this.name + ' · ' + d.loading); return; }
+        if (d.ready) { w.ready = true; this.app.modelReady(this.kind); resolve(); return; }
+        w.onresult?.(d);
+      };
+    });
+    return w.promise;
+  }
+  async start() {
+    this.running = true;
+    this.app.status('Preparando ' + this.name + '…');
+    await this.prepare();
+    if (!this.running) return;
+    const w = workers[this.kind];
+    this.ring = new Float32Array(16000 * 3.5); this.filled = 0; this.since = 0; this.busy = false; this.id = 0;
+    w.onresult = d => {
+      this.busy = false;
+      if (!this.running || d.id !== this.id) return;
+      if (d.error) { this.app.say('Error de ' + this.name + ': ' + d.error, true); return; }
+      if (this.kind === 'phones') this.app.heardPhones(d.text); else this.app.heard(d.text);
+    };
+    this.mic = new MicCapture({ filter: this.kind === 'phones' ? [110, 6500] : null });
+    this.mic.onended = () => this.app.fail('audio-capture');
+    this.mic.onblock = b => this.block(b);
+    await this.mic.start();
+    this.app.status(this.name + ' · escuchando', 'live');
+    this.app.say('Escuchando · canta un verso…');
+  }
+  block(b) {
+    const ring = this.ring;
+    ring.copyWithin(0, b.length); ring.set(b, ring.length - b.length);
+    this.filled = Math.min(ring.length, this.filled + b.length); this.since += b.length;
+    // Una consulta por segundo con los últimos 3,5 s de audio.
+    if (this.busy || this.since < 16000 || this.filled < 24000) return;
+    this.since = 0;
+    let sum = 0;
+    for (let k = ring.length - 16000; k < ring.length; k++) sum += ring[k] * ring[k];
+    if (Math.sqrt(sum / 16000) < 0.004) { this.app.say('Señal baja · acerca el micrófono a la voz'); return; }
+    this.busy = true;
+    const audio = ring.slice(-this.filled);
+    workers[this.kind].worker.postMessage({ audio, id: ++this.id, language: this.app.settings.lang.split('-')[0] }, [audio.buffer]);
+  }
+  songChanged() { this.filled = 0; this.id++; }
+  seek() {}
+  stop() { this.running = false; this.mic?.stop(); this.mic = null; }
+}
+
+/* ── Utilidades de coincidencia compartidas por los modos de voz ───── */
+export function matchText(text, app) {
+  return findMatch(text, app.refWords, app.index);
+}
+export function matchPhones(text, app) {
+  return locatePhones(text, app.phoneRefs, app.index);
+}

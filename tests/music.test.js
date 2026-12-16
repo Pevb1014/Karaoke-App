@@ -1,0 +1,119 @@
+// node tests/music.test.js — mide precisión y demora del seguidor musical.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { FeatureExtractor, Smoother, Follower, VerseCursor, analyze, pack, unpack, N, HOP, SR, HOP_S } from '../js/music-engine.js';
+import { makeSong, render, truthAt } from './synth.js';
+
+const song = makeSong(11, 'IABABCBO'); // I 0-4, A 4-12, B 12-20, A 20-28, B 28-36, C 36-44, B 44-52, O 52-56
+const sectionStarts = []; { let t = 0; for (const c of song.plan) { const len = c === 'I' || c === 'O' ? 4 : 8; sectionStarts.push({ c, t, len }); t += len; } }
+// Posiciones musicalmente idénticas (mismo tipo de sección y mismo desfase).
+function equivalents(ref) {
+  const s = sectionStarts.find(x => ref >= x.t && ref < x.t + x.len); if (!s) return [ref];
+  return sectionStarts.filter(x => x.c === s.c).map(x => x.t + (ref - s.t));
+}
+
+let refFrames;
+async function reference() {
+  if (!refFrames) refFrames = unpack(pack(await analyze(render(song, { noise: 0.003 }).samples, { yieldEvery: 0 })));
+  return refFrames;
+}
+
+async function run(opts, followerOpts = {}) {
+  const ref = await reference();
+  const live = render(song, { timbre: [1, .8, .2, .4, .1, .2], noise: 0.02, voice: 0.6, seed: 9, ...opts });
+  const fx = new FeatureExtractor(), sm = new Smoother(), f = new Follower(ref, followerOpts);
+  const buf = new Float32Array(N), rows = [];
+  let cpu = 0;
+  for (let i = 0; (i * HOP + N) <= live.samples.length; i++) {
+    buf.set(live.samples.subarray(i * HOP, i * HOP + N));
+    const t0 = performance.now();
+    const est = f.push(sm.push(fx.compute(buf)));
+    cpu += performance.now() - t0;
+    const at = (i * HOP + N) / SR, truth = truthAt(live.truth, at - 0.128);
+    const err = truth == null ? null : Math.min(...equivalents(truth).map(e => Math.abs(e - est.seconds)));
+    rows.push({ at, truth, est, err });
+  }
+  return { rows, cpuPerFrame: cpu / rows.length, follower: f };
+}
+function summary(rows, from = 3) {
+  const r = rows.filter(x => x.at >= from && x.err != null);
+  const ok = r.filter(x => x.est.locked && x.err < 0.75).length;
+  return { acc: ok / r.length, frames: r.length };
+}
+// Lo que ve el cantante: verso mostrado (versos cada 4 s) frente al real.
+// Cuenta los segundos mostrando un verso equivocado (margen de ±0,6 s en
+// los cambios de verso).
+function display(rows) {
+  const marks = Array.from({ length: 14 }, (_, i) => i * 4), c = new VerseCursor(marks);
+  let wrong = 0;
+  for (const x of rows) {
+    c.update(x.est);
+    if (x.truth == null) continue;
+    const ok = equivalents(x.truth).flatMap(e => [-0.6, 0, 0.6].map(d => c.verseAt(e + c.lead + d)));
+    if (!ok.includes(c.index)) wrong += HOP_S;
+  }
+  return wrong;
+}
+// Segundos desde `t` hasta que el error baja de 1 s de forma estable.
+function relock(rows, t) {
+  const after = rows.filter(x => x.at >= t);
+  for (let i = 0; i < after.length; i++) if (after.slice(i, i + 4).every(x => x.err != null && x.err < 1 && x.est.locked)) return after[i].at - t;
+  return Infinity;
+}
+
+test('misma versión, otro timbre, con voz y ruido', async () => {
+  const { rows, cpuPerFrame } = await run({});
+  const s = summary(rows);
+  assert.ok(display(rows) < 0.5);
+  console.log('  igual:', s, 'verso equivocado', display(rows).toFixed(2), 's, enganche inicial', relock(rows, 0).toFixed(2), 's · CPU/cuadro', cpuPerFrame.toFixed(2), 'ms');
+  assert.ok(s.acc > 0.9);
+});
+for (const rate of [0.85, 1.15]) test('tempo ' + rate + '×', async () => {
+  const { rows } = await run({ map: [{ from: 0, to: song.duration, rate }] });
+  const s = summary(rows); console.log('  tempo', rate, s, 'verso equivocado', display(rows).toFixed(2), 's');
+  assert.ok(display(rows) < 1);
+  assert.ok(s.acc > 0.85);
+});
+test('banda en otro tono (+2 semitonos)', async () => {
+  const { rows, follower } = await run({ shift: 2 });
+  const s = summary(rows, 8); console.log('  +2 st:', s, 'tono detectado', follower.last.shift, 'enganche', relock(rows, 0).toFixed(2), 's');
+  assert.equal(follower.last.shift, 2);
+  assert.ok(s.acc > 0.85);
+});
+test('pausa de 4 s y retoma', async () => {
+  const { rows } = await run({ map: [{ from: 0, to: 22, rate: 1 }, { pause: 4 }, { from: 22, to: 56, rate: 1 }] });
+  const s = summary(rows); const r = relock(rows, 26);
+  console.log('  pausa:', s, 'reenganche', r.toFixed(2), 's', 'verso equivocado', display(rows).toFixed(2), 's');
+  assert.ok(display(rows) < 1);
+  // Durante la pausa no debe moverse.
+  const during = rows.filter(x => x.at > 22.6 && x.at < 26);
+  assert.ok(during.every(x => Math.abs(x.est.seconds - 22) < 1.2));
+  assert.ok(r < 1.5);
+});
+test('repiten el coro (salto atrás 44→36)', async () => {
+  const { rows } = await run({ map: [{ from: 0, to: 44, rate: 1 }, { from: 36, to: 56, rate: 1 }] });
+  const r = relock(rows, 44); console.log('  salto atrás: reenganche', r.toFixed(2), 's', summary(rows), 'verso equivocado', display(rows).toFixed(2), 's');
+  assert.ok(display(rows) < 2);
+  assert.ok(r < 3);
+});
+test('se saltan una parte (14→38)', async () => {
+  const { rows } = await run({ map: [{ from: 0, to: 14, rate: 1 }, { from: 38, to: 56, rate: 1 }] });
+  // El acorde de destino también aparece en otras secciones: hay ambigüedad
+  // real. Lo importante es no mostrar un verso equivocado mientras dura.
+  const r = relock(rows, 14), w = display(rows); console.log('  salto adelante: reenganche', r.toFixed(2), 's', summary(rows), 'verso equivocado', w.toFixed(2), 's');
+  assert.ok(r < 5);
+  assert.ok(w < 3);
+});
+test('VerseCursor: avanza ya, filtra saltos y bordes', () => {
+  const c = new VerseCursor([0, 4, 8, 12, 16], { lead: 0.5, confirmFrames: 3 });
+  assert.equal(c.update({ seconds: 3.6, confidence: 0.9 }), 1); // anticipación
+  assert.equal(c.update({ seconds: 3.4, confidence: 0.9 }), null); // borde: no retrocede
+  assert.equal(c.update({ seconds: 2.5, confidence: 0.9 }), null); // claramente antes: confirma…
+  assert.equal(c.update({ seconds: 2.6, confidence: 0.9 }), null);
+  assert.equal(c.update({ seconds: 2.7, confidence: 0.9 }), 0);
+  assert.equal(c.update({ seconds: 3.6, confidence: 0.9 }), 1);
+  assert.equal(c.update({ seconds: 13, confidence: 0.9 }), null);
+  assert.equal(c.update({ seconds: 13, confidence: 0.9 }), null);
+  assert.equal(c.update({ seconds: 13, confidence: 0.9 }), 3);
+  assert.equal(c.update({ seconds: 1, confidence: 0.2 }), null); // baja confianza
+});

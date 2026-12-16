@@ -1,0 +1,724 @@
+// Canto en vivo · interfaz. La lógica pesada vive en módulos aparte:
+// music-engine (seguimiento musical), modes (formas de seguir), store
+// (IndexedDB), lrclib (letras con tiempos), id3 (etiquetas del MP3).
+import * as store from './store.js';
+import * as lrclib from './lrclib.js';
+import { readTags } from './id3.js';
+import { analyze, pack, unpack, toBase64, fromBase64, FeatureExtractor, Smoother, Follower, N, HOP, HOP_S, SR } from './music-engine.js';
+import { words, canonical, sameLines } from './text-match.js';
+import { spanishPhones } from './phones.js';
+import { MusicMode, TrackMode, BrowserVoiceMode, LocalVoiceMode, matchText, matchPhones } from './modes.js';
+import { migrateLegacy } from './migrate.js';
+
+const $ = id => document.getElementById(id);
+const uid = () => Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 9);
+const fmt = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+const isTyping = () => ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName) && document.activeElement.type !== 'range' && document.activeElement.type !== 'checkbox';
+
+const DEMO = {
+  title: 'Prueba de seguimiento', artist: '',
+  lyrics: 'Comienza un nuevo día\nEl cielo empieza a brillar\nCaminamos todos juntos\nNada nos puede parar\nCantamos con alegría\nLa música nos hace volar\nSeguimos nuestro camino\nHasta volver a empezar',
+};
+const DEFAULT_SETTINGS = { engine: 'music', lang: 'es-CO', key: 'auto', lead: 0.45, autoNext: true, font: innerWidth < 500 ? 28 : innerWidth < 960 ? 34 : 44, keepAudio: true, view: 'karaoke' };
+
+/* ── Estado ─────────────────────────────────────────────────────────── */
+const app = {
+  song: null, lines: [], refWords: [], phoneRefs: [], index: 0,
+  settings: { ...DEFAULT_SETTINGS }, library: [], reps: null, models: {},
+  mode: null, markDraft: [], stopwatch: 0, lastHeard: '', pendingPhone: null,
+
+  hasMarks() { const m = this.song?.marks; return Array.isArray(m) && m.length === this.lines.length && m.length > 0; },
+
+  // Llamadas desde los modos de seguimiento
+  follow(i) { setIndex(i); },
+  progress(p) { setProgress(p); },
+  say, status,
+  songEnded,
+  fail,
+  stopped() { updateFollowButton(); releaseWake(); },
+  heard: text => heard(text),
+  heardPhones: text => heardPhones(text),
+  modelReady(kind) { app.models[kind] = 'ready'; store.kv.set('models', app.models); updateFollowButton(); offlineInfo(); say('Modelo listo. Funciona sin Internet desde ahora.'); },
+  getAudio: id => store.audio.get(id).catch(() => null),
+};
+
+/* ── Mensajes y estado ──────────────────────────────────────────────── */
+let lastStatus = '';
+function status(msg, kind = '') {
+  if (msg === lastStatus && $('dot').className === 'dot ' + kind) return;
+  lastStatus = msg; $('status').textContent = msg; $('dot').className = 'dot ' + kind;
+}
+function say(msg, warn = false) {
+  const el = $('message');
+  el.textContent = msg || ''; el.hidden = !msg; el.className = 'message' + (warn ? ' warn' : '');
+}
+function note(id, msg, kind = '') { const el = $(id); el.textContent = msg; el.className = 'note' + (kind ? ' ' + kind : ''); }
+
+/* ── Letra en pantalla ──────────────────────────────────────────────── */
+const seq = $('seq'), slots = [0, 1, 2, 3, 4].map(i => $('l' + i));
+let progressValue = 0, progressFrame = 0;
+
+function nextSongTitle() {
+  const set = activeSet(), i = set ? set.songIds.indexOf(app.song?.id) : -1;
+  const next = i >= 0 ? app.library.find(s => s.id === set.songIds[i + 1]) : null;
+  return next ? next.title : '';
+}
+function render() {
+  const { lines, index } = app;
+  $('songTitle').textContent = [app.song?.title, app.song?.artist].filter(Boolean).join(' · ');
+  if (!lines.length) {
+    slots.forEach(s => { s.textContent = ''; s.classList.remove('cue'); });
+    slots[1].textContent = 'Agrega la letra en «Canción y ajustes».';
+  } else {
+    const upcoming = nextSongTitle();
+    slots.forEach((el, k) => {
+      const i = index - 1 + k;
+      let text = lines[i] || '', cue = false;
+      if (!text && i === lines.length && upcoming && k > 1) { text = 'Siguiente canción: ' + upcoming; cue = true; }
+      el.textContent = text; el.classList.toggle('cue', cue);
+    });
+  }
+  $('count').textContent = lines.length ? 'Verso ' + (index + 1) + ' de ' + lines.length : '';
+  $('bar').style.width = lines.length ? ((index + 1) / lines.length * 100) + '%' : '0';
+  $('prev').disabled = index <= 0; $('next').disabled = index >= lines.length - 1;
+  const all = $('all');
+  if (!all.hidden) {
+    all.querySelector('.now')?.classList.remove('now');
+    const li = all.children[index];
+    if (li) { li.classList.add('now'); li.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
+  }
+  setProgress(0);
+}
+function buildFullView() {
+  $('all').replaceChildren(...app.lines.map((line, i) => { const li = document.createElement('li'); li.textContent = line; li.onclick = () => goTo(i); return li; }));
+}
+function setIndex(i, { animate = true } = {}) {
+  const to = Math.max(0, Math.min(app.lines.length - 1, i));
+  if (to === app.index || !app.lines.length) return;
+  const step = to - app.index;
+  const gap = slots[2].offsetTop - slots[1].offsetTop;
+  app.index = to;
+  render();
+  saveSession();
+  if (animate && Math.abs(step) === 1 && gap > 0 && seq.animate && $('all').hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    seq.animate([{ transform: `translateY(${step * gap}px)` }, { transform: 'none' }], { duration: 220, easing: 'cubic-bezier(.2,.7,.3,1)' });
+  }
+}
+function setProgress(p) {
+  progressValue = p;
+  if (progressFrame) return;
+  progressFrame = requestAnimationFrame(() => { progressFrame = 0; slots[1].style.setProperty('--p', progressValue.toFixed(3)); });
+}
+/** Movimiento manual (botones, teclas, pedal): avisa al modo activo. */
+function goTo(i) {
+  if (!app.lines.length) return;
+  setIndex(i);
+  app.mode?.running && app.mode.seek(app.index);
+}
+
+/* ── Canción actual ─────────────────────────────────────────────────── */
+function setLines(lyrics) {
+  app.lines = canonical(lyrics).split('\n').filter(Boolean);
+  app.refWords = app.lines.map(words);
+  app.phoneRefs = app.lines.map(spanishPhones);
+}
+async function loadSong(song, { index = 0 } = {}) {
+  app.song = song;
+  setLines(song.lyrics);
+  app.index = Math.max(0, Math.min(app.lines.length - 1, index));
+  app.markDraft = app.hasMarks() ? song.marks.slice() : [];
+  app.stopwatch = 0; app.lastHeard = ''; app.pendingPhone = null;
+  $('title').value = song.title || ''; $('artist').value = song.artist || ''; $('lyrics').value = app.lines.join('\n');
+  buildFullView(); render(); renderRepNav(); showSongInfo(); showMarks(); saveSession();
+  await loadPlayer();
+  if (app.mode?.running) await app.mode.songChanged();
+  updateFollowButton();
+}
+function showSongInfo() {
+  const s = app.song, bits = [];
+  if (!app.library.some(x => x.id === s.id)) bits.push('Sin guardar.');
+  if (s.fingerprint?.length) bits.push('Huella musical de ' + fmt(s.duration || 0) + (s.audioName ? ' (' + s.audioName + ')' : '') + '.');
+  else bits.push('Sin audio de referencia.');
+  if (s.hasAudio) bits.push('Audio guardado en el dispositivo.');
+  note('audioStatus', bits.join(' '));
+}
+function readEditor() {
+  return { title: $('title').value.trim() || 'Sin título', artist: $('artist').value.trim(), lyrics: canonical($('lyrics').value) };
+}
+async function saveSong(song = app.song, { quiet = false } = {}) {
+  try {
+    await store.songs.put(song);
+    const i = app.library.findIndex(s => s.id === song.id);
+    if (i >= 0) app.library[i] = song; else app.library.push(song);
+    if (!quiet) note('songStatus', 'Guardada en este dispositivo.', 'ok');
+    renderRepNav(); if ($('repDialog').open) renderDialog();
+    showSongInfo();
+    return true;
+  } catch (e) { note('songStatus', 'No se pudo guardar: ' + e.message, 'error'); return false; }
+}
+$('saveSong').onclick = async () => {
+  const ed = readEditor(), s = app.song;
+  const linesChanged = canonical(s.lyrics) !== ed.lyrics;
+  const newCount = ed.lyrics ? ed.lyrics.split('\n').length : 0;
+  let marks = s.marks;
+  if (linesChanged && marks && marks.length !== newCount) { marks = null; }
+  const song = { ...s, ...ed, marks };
+  await saveSong(song);
+  await loadSong(song, { index: app.index });
+  if (s.marks && !marks) note('songStatus', 'Guardada. Cambió el número de versos: vuelve a marcar los tiempos.', 'error');
+};
+$('newSong').onclick = () => { stopFollowing(); loadSong({ id: uid(), title: '', artist: '', lyrics: '', marks: null }); openPanel(true); $('title').focus(); };
+
+/* ── Audio de referencia (MP3) ──────────────────────────────────────── */
+async function decode16k(file) {
+  if (file.size > 150 * 1024 * 1024) throw new Error('El archivo supera 150 MB.');
+  const data = await file.arrayBuffer();
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  let buf;
+  try { buf = await ctx.decodeAudioData(data); } catch { throw new Error('No se pudo leer el audio. Prueba con MP3, M4A o WAV.'); } finally { ctx.close().catch(() => {}); }
+  if (buf.duration < 5 || buf.duration > 1200) throw new Error('El audio debe durar entre 5 segundos y 20 minutos.');
+  const off = new OfflineAudioContext(1, Math.ceil(buf.duration * SR), SR);
+  const src = off.createBufferSource(); src.buffer = buf; src.connect(off.destination); src.start();
+  const out = await off.startRendering();
+  return { samples: out.getChannelData(0), duration: buf.duration };
+}
+/** Crea la huella, guarda el audio y busca letra con tiempos. */
+async function importAudio(file, song, report) {
+  report('Leyendo ' + file.name + '…');
+  const [{ samples, duration }, tags] = await Promise.all([decode16k(file), readTags(file)]);
+  const frames = await analyze(samples, { onProgress: p => report('Analizando la música · ' + Math.round(p * 100) + '%') });
+  if (frames.filter(Boolean).length < 30) throw new Error('El audio casi no tiene contenido musical.');
+  song.fingerprint = pack(frames); song.duration = duration; song.audioName = file.name.slice(0, 200);
+  if (!song.title) song.title = tags.title || 'Sin título';
+  if (!song.artist && tags.artist) song.artist = tags.artist;
+  if (song.marks && song.marks.at(-1) > duration + 1) song.marks = null;
+  if (app.settings.keepAudio) {
+    try { await store.audio.put(song.id, file); song.hasAudio = true; store.persist(); }
+    catch { song.hasAudio = false; report('No hubo espacio para guardar el audio; la huella sí se guardó.'); }
+  }
+  let lrcNote = '';
+  const needs = !canonical(song.lyrics) || !(song.marks?.length);
+  if (needs && navigator.onLine) {
+    report('Buscando la letra con tiempos en LRCLIB…');
+    try {
+      const found = await lrclib.findForAudio({ title: song.title, artist: song.artist, duration });
+      lrcNote = found ? applyLrclib(song, found, { duration }) : 'LRCLIB no tiene esta canción; marca los tiempos a mano.';
+    } catch (e) { lrcNote = 'No se pudo consultar LRCLIB (' + e.message + ').'; }
+  } else if (needs) lrcNote = 'Sin Internet: marca los tiempos a mano o búscalos luego.';
+  return { duration, lrcNote };
+}
+/** Aplica una letra de LRCLIB a una canción. Devuelve un resumen. */
+function applyLrclib(song, found, { duration = song.duration, ask = false } = {}) {
+  const mine = canonical(song.lyrics).split('\n').filter(Boolean), theirs = found.lyrics.split('\n');
+  const timesFit = found.marks && (!duration || !found.duration || Math.abs(found.duration - duration) <= 3);
+  if (!song.artist && found.artist) song.artist = found.artist;
+  if (!mine.length) {
+    song.lyrics = found.lyrics; song.marks = timesFit ? found.marks : null; song.source = found.source;
+    return timesFit ? 'Letra y tiempos tomados de LRCLIB.' : 'Letra tomada de LRCLIB (sin tiempos que coincidan con este audio).';
+  }
+  if (sameLines(mine, theirs)) {
+    if (timesFit) { song.marks = found.marks; return 'Tiempos de los versos tomados de LRCLIB.'; }
+    return 'La letra coincide con LRCLIB, pero sin tiempos para este audio.';
+  }
+  if (ask && timesFit && confirm('LRCLIB tiene esta canción con tiempos, pero la letra es distinta a la tuya (' + theirs.length + ' versos frente a ' + mine.length + '). ¿Reemplazar tu letra por la de LRCLIB?')) {
+    song.lyrics = found.lyrics; song.marks = found.marks; song.source = found.source;
+    return 'Letra y tiempos reemplazados por los de LRCLIB.';
+  }
+  return 'LRCLIB tiene una letra distinta; se conservó la tuya. Marca los tiempos o usa «Buscar letra».';
+}
+$('audioFile').onchange = async () => {
+  const file = $('audioFile').files[0]; $('audioFile').value = '';
+  if (!file) return;
+  stopFollowing();
+  const song = { ...app.song, ...readEditor() };
+  if (song.title === 'Sin título') song.title = '';
+  $('audioFile').disabled = true;
+  try {
+    const { lrcNote } = await importAudio(file, song, m => note('audioStatus', m));
+    await saveSong(song, { quiet: true });
+    await loadSong(song, { index: 0 });
+    const ready = app.hasMarks();
+    note('audioStatus', 'Huella lista (' + fmt(song.duration) + '). ' + lrcNote + (ready ? ' Ya puedes pulsar Seguir.' : ''), ready ? 'ok' : '');
+    if (!ready && app.lines.length) $('marksCard').open = true;
+  } catch (e) { note('audioStatus', e.message, 'error'); }
+  finally { $('audioFile').disabled = false; }
+};
+$('keepAudio').onchange = () => { app.settings.keepAudio = $('keepAudio').checked; saveSettings(); };
+
+/* ── Buscar letra para la canción actual ────────────────────────────── */
+$('findLyrics').onclick = async () => {
+  const ed = readEditor();
+  if (ed.title === 'Sin título') { note('songStatus', 'Escribe el título (y mejor el artista) para buscar.', 'error'); return; }
+  note('songStatus', 'Buscando en LRCLIB…');
+  try {
+    const found = await lrclib.findForAudio({ title: ed.title, artist: ed.artist, duration: app.song.duration }) || (await lrclib.search(ed.title + ' ' + ed.artist))[0];
+    if (!found) { note('songStatus', 'No se encontró. Prueba en Repertorios → Buscar letras con otras palabras.', 'error'); return; }
+    const song = { ...app.song, ...ed };
+    const msg = applyLrclib(song, found, { ask: true });
+    await saveSong(song, { quiet: true }); await loadSong(song, { index: 0 });
+    note('songStatus', msg + ' (' + found.title + ' · ' + found.artist + ')', 'ok');
+  } catch (e) { note('songStatus', e.message, 'error'); }
+};
+
+/* ── Tiempos de los versos ──────────────────────────────────────────── */
+const player = $('player');
+let playerUrl = null;
+async function loadPlayer() {
+  player.pause();
+  if (playerUrl) { URL.revokeObjectURL(playerUrl); playerUrl = null; }
+  const blob = app.song?.hasAudio ? await app.getAudio(app.song.id) : null;
+  if (blob) { playerUrl = URL.createObjectURL(blob); player.src = playerUrl; player.hidden = false; }
+  else { player.removeAttribute('src'); player.hidden = true; }
+  showMarks();
+}
+function showMarks() {
+  const total = app.lines.length, done = app.markDraft.length, complete = app.hasMarks();
+  $('marksStatus').textContent = !total ? 'Primero escribe la letra.' : complete ? 'Los ' + total + ' versos tienen tiempo. Reproduce el audio para comprobarlos.' : done + ' de ' + total + ' versos marcados.' + (player.hidden ? ' Sin audio: se usará cronómetro.' : '');
+  $('nextToMark').textContent = complete || !total ? '' : 'Siguiente: ' + (app.lines[done] || '');
+  $('markBtn').disabled = !total || complete;
+  $('undoMark').disabled = !done; $('clearMarks').disabled = !done;
+  $('shiftEarlier').disabled = $('shiftLater').disabled = !complete;
+}
+async function commitMarks(marks, msg) {
+  const song = { ...app.song, marks };
+  app.song = song; app.markDraft = marks ? marks.slice() : [];
+  await saveSong(song, { quiet: true });
+  showMarks(); updateFollowButton();
+  if (msg) note('marksStatus', msg, 'ok');
+}
+function markVerse() {
+  if ($('markBtn').disabled) return;
+  const d = app.markDraft;
+  let t;
+  if (!player.hidden && player.src) t = player.currentTime;
+  else { if (!app.stopwatch) app.stopwatch = performance.now(); t = (performance.now() - app.stopwatch) / 1000; }
+  if (d.length && t - d.at(-1) < 0.15) return;
+  d.push(t);
+  setIndex(d.length - 1);
+  if (d.length === app.lines.length) { app.stopwatch = 0; commitMarks(d.slice(), 'Tiempos completos y guardados.'); }
+  else showMarks();
+}
+$('markBtn').onclick = markVerse;
+$('undoMark').onclick = () => { app.markDraft.pop(); if (app.hasMarks()) commitMarks(null); showMarks(); };
+$('clearMarks').onclick = () => { if (confirm('¿Borrar los tiempos de todos los versos?')) { app.stopwatch = 0; commitMarks(null); } };
+const shiftAll = d => app.hasMarks() && commitMarks(app.song.marks.map(t => Math.max(0, +(t + d).toFixed(2))), 'Tiempos movidos ' + (d > 0 ? '+' : '') + d.toString().replace('.', ',') + ' s.');
+$('shiftEarlier').onclick = () => shiftAll(-0.2);
+$('shiftLater').onclick = () => shiftAll(0.2);
+$('lrcApply').onclick = async () => {
+  const timed = lrclib.parseLRC($('lrcText').value);
+  if (!timed.length) { note('marksStatus', 'No se encontraron líneas con tiempos [mm:ss.xx].', 'error'); return; }
+  const theirs = timed.map(x => x.text);
+  if (sameLines(app.lines, theirs)) { await commitMarks(timed.map(x => x.time), 'Tiempos LRC aplicados.'); return; }
+  if (!confirm('Las líneas del LRC no coinciden con la letra (' + theirs.length + ' frente a ' + app.lines.length + '). ¿Usar la letra del LRC?')) return;
+  const song = { ...app.song, lyrics: theirs.join('\n'), marks: timed.map(x => x.time) };
+  await saveSong(song, { quiet: true }); await loadSong(song);
+};
+// Al reproducir el audio del panel (sin seguimiento activo), la letra lo acompaña: sirve para revisar los tiempos.
+player.ontimeupdate = () => {
+  if (app.mode?.running || !app.hasMarks()) return;
+  const m = app.song.marks, t = player.currentTime + app.settings.lead;
+  let i = 0; while (i + 1 < m.length && m[i + 1] <= t) i++;
+  setIndex(i);
+};
+
+/* ── Seguimiento ────────────────────────────────────────────────────── */
+const trackAudio = new Audio();
+const modes = {
+  music: new MusicMode(app), track: new TrackMode(app, trackAudio), voice: new BrowserVoiceMode(app),
+  whisper: new LocalVoiceMode(app, 'whisper'), phones: new LocalVoiceMode(app, 'phones'),
+};
+const ENGINE_INFO = {
+  music: 'Escucha a la banda con el micrófono y la compara con la huella del MP3. Sin Internet, responde en ~0,3 s, tolera cambios de tempo y de tono, pausas, repeticiones y saltos.',
+  track: 'Reproduce el MP3 guardado y la letra va exacta, sin micrófono. Sin audio guardado, avanza con los tiempos (ensayo).',
+  voice: 'Reconoce la voz con el servicio del navegador (Chrome lo envía a Internet). Funciona mejor sin música fuerte.',
+  whisper: 'Reconocimiento de voz en este dispositivo. Descarga única (~40 MB); luego funciona sin Internet. Tarda 1–2 s en reaccionar.',
+  phones: 'Experimental: reconoce sonidos del español. Descarga única grande (~320 MB). Mejor en computador.',
+};
+function engineInfo() {
+  const e = app.settings.engine;
+  $('engineInfo').textContent = ENGINE_INFO[e];
+  document.querySelectorAll('[data-for]').forEach(el => { el.hidden = !el.dataset.for.split(' ').includes(e); });
+  $('modeBadge').textContent = ($('engine').selectedOptions[0]?.textContent || '').replace(/\s*\(.*$/, '');
+}
+function updateFollowButton() {
+  const btn = $('follow'), mode = modes[app.settings.engine];
+  const running = app.mode?.running;
+  btn.classList.toggle('active', !!running); btn.classList.toggle('primary', !running);
+  btn.textContent = running ? 'Detener' : (app.settings.engine === 'whisper' || app.settings.engine === 'phones') && !mode.ready ? 'Preparar y seguir' : app.settings.engine === 'track' ? 'Reproducir' : 'Seguir';
+}
+async function startFollowing() {
+  const mode = modes[app.settings.engine];
+  if (mode.ready === false && (app.settings.engine === 'music' || app.settings.engine === 'track')) {
+    say(mode.why(), true); openPanel(true);
+    (app.song.fingerprint?.length ? $('marksCard') : $('audioFile').closest('details')).open = true;
+    return;
+  }
+  app.mode = mode; player.pause();
+  updateFollowButton(); status('Iniciando…');
+  try {
+    const ok = await mode.start();
+    if (ok === false) { app.mode = null; updateFollowButton(); return; }
+    acquireWake(); if (!wide()) openPanel(false);
+  } catch (e) { mode.stop(); app.mode = null; fail(e.code || 'start', e.message); }
+  updateFollowButton();
+}
+function stopFollowing() {
+  if (!app.mode) return;
+  app.mode.stop(); app.mode = null;
+  status('Detenido'); say(''); updateFollowButton(); releaseWake(); setProgress(0);
+}
+$('follow').onclick = () => app.mode?.running ? stopFollowing() : startFollowing();
+const FAIL = {
+  unsupported: 'Este navegador no permite esta función. Abre la app por HTTPS en Chrome, Edge o Safari.',
+  'not-allowed': 'Sin permiso para el micrófono. Autorízalo en la configuración del sitio y del sistema.',
+  'service-not-allowed': 'El navegador bloqueó el servicio de voz. Prueba Música en vivo o Whisper local.',
+  'audio-capture': 'No se pudo usar el micrófono. Revisa el permiso y cierra otras apps que lo usen.',
+  network: 'Sin conexión para el reconocimiento del navegador. Usa Música en vivo o Whisper local.',
+  'language-not-supported': 'El idioma elegido no está disponible para la voz.',
+  ended: 'La escucha de voz se cortó varias veces. Pulsa Seguir de nuevo.',
+};
+function fail(code, detail = '') {
+  app.mode?.stop(); app.mode = null; releaseWake(); updateFollowButton();
+  status('Detenido', 'error');
+  say((FAIL[code] || 'No se pudo iniciar el seguimiento.') + (detail && !FAIL[code] ? ' ' + detail : ''), true);
+}
+async function songEnded() {
+  const set = activeSet(), i = set ? set.songIds.indexOf(app.song.id) : -1;
+  if (app.settings.autoNext && i >= 0 && i < set.songIds.length - 1) {
+    say('Fin de la canción · pasando a la siguiente…');
+    await openSongById(set.songIds[i + 1]);
+  } else if (app.settings.engine === 'track') { stopFollowing(); say('Fin de la canción.'); }
+  else say('Fin de la canción.');
+}
+
+// Coincidencias de los modos de voz
+function heard(text, simulate = false) {
+  text = String(text || '').trim();
+  if (!text) return;
+  $('heard').textContent = text.split(/\s+/).slice(-16).join(' ').slice(-180);
+  const key = words(text).slice(-12).join(' ');
+  if (!simulate && key === app.lastHeard) return;
+  if (!simulate) app.lastHeard = key;
+  const m = matchText(text, app);
+  if (!m) { $('match').textContent = 'Sin coincidencia suficiente. Se mantiene la posición.'; return; }
+  setIndex(m.index);
+  $('match').textContent = 'Coincidencia: verso ' + (m.index + 1) + ' · ' + Math.round(m.base * 100) + '% de similitud.';
+  if (!simulate) say('Verso ' + (m.index + 1) + ' · «' + text.slice(-60) + '»');
+}
+function heardPhones(text) {
+  text = String(text || '').trim();
+  $('heard').textContent = text.slice(-180) || '—';
+  if (!text) return;
+  const m = matchPhones(text, app);
+  if (!m) { app.pendingPhone = null; $('match').textContent = 'Sin coincidencia fonética suficiente.'; return; }
+  if (Math.abs(m.index - app.index) > 2) {
+    const p = app.pendingPhone;
+    if (!p || Math.abs(p.index - m.index) > 1 || performance.now() - p.at > 12000) { app.pendingPhone = { index: m.index, at: performance.now() }; say('Posible salto al verso ' + (m.index + 1) + ' · esperando confirmación'); return; }
+  }
+  app.pendingPhone = null;
+  setIndex(m.index);
+  $('match').textContent = 'Coincidencia fonética: verso ' + (m.index + 1) + ' · ' + Math.round(m.quality * 100) + '%';
+}
+$('simulate').onclick = () => heard($('simulation').value, true);
+$('simulation').onkeydown = e => { if (e.key === 'Enter') heard(e.target.value, true); };
+
+// Probar el seguimiento musical con otra grabación (por ejemplo, un ensayo).
+$('testRun').onclick = async () => {
+  const file = $('testFile').files[0];
+  if (!file) { $('match').textContent = 'Elige una grabación.'; return; }
+  if (!app.song.fingerprint?.length) { $('match').textContent = 'Primero carga el MP3 de referencia de esta canción.'; return; }
+  $('testRun').disabled = true;
+  try {
+    $('match').textContent = 'Leyendo…';
+    const { samples } = await decode16k(file);
+    const fx = new FeatureExtractor(), sm = new Smoother(), f = new Follower(unpack(app.song.fingerprint), { autoKey: app.settings.key === 'auto' });
+    const buf = new Float32Array(N), total = Math.floor((samples.length - N) / HOP);
+    let locked = 0, cpu = 0, est;
+    for (let i = 0; i < total; i++) {
+      buf.set(samples.subarray(i * HOP, i * HOP + N));
+      const t0 = performance.now(); est = f.push(sm.push(fx.compute(buf))); cpu += performance.now() - t0;
+      if (est.locked && !est.silent) locked++;
+      if (i % 300 === 0) { $('match').textContent = 'Analizando · ' + Math.round(i / total * 100) + '%'; await new Promise(r => setTimeout(r, 0)); }
+    }
+    $('match').textContent = 'Seguimiento firme en ' + Math.round(100 * locked / Math.max(1, total)) + '% del audio · posición final ' + fmt(est.seconds) + ' · tono ' + (est.shift > 6 ? est.shift - 12 : est.shift) + ' · ' + (cpu / Math.max(1, total)).toFixed(2) + ' ms por cuadro.';
+  } catch (e) { $('match').textContent = e.message; }
+  finally { $('testRun').disabled = false; }
+};
+
+/* ── Pantalla: controles, teclado, pantalla completa, pantalla encendida ─ */
+$('prev').onclick = () => goTo(app.index - 1);
+$('next').onclick = () => goTo(app.index + 1);
+$('viewBtn').onclick = () => { app.settings.view = app.settings.view === 'full' ? 'karaoke' : 'full'; applyView(); saveSettings(); };
+function applyView() {
+  const full = app.settings.view === 'full';
+  $('all').hidden = !full; seq.hidden = full;
+  $('viewBtn').textContent = full ? 'Modo karaoke' : 'Letra completa'; $('viewBtn').setAttribute('aria-pressed', String(full));
+  render();
+}
+$('font').oninput = e => { app.settings.font = Number(e.target.value); document.documentElement.style.setProperty('--size', app.settings.font + 'px'); saveSettingsSoon(); };
+$('fullBtn').onclick = async () => {
+  try { if (document.fullscreenElement) await document.exitFullscreen(); else await $('stageArea').requestFullscreen({ navigationUI: 'hide' }); }
+  catch (e) { say('No se pudo activar pantalla completa: ' + e.message, true); }
+};
+document.addEventListener('fullscreenchange', () => { $('fullBtn').textContent = document.fullscreenElement ? 'Salir' : 'Pantalla completa'; });
+document.addEventListener('keydown', e => {
+  if ($('repDialog').open || isTyping()) return;
+  const k = e.key, song = e.ctrlKey || e.metaKey || e.altKey;
+  if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(k)) { e.preventDefault(); song ? navigateSong(-1) : goTo(app.index - 1); }
+  else if (['ArrowRight', 'ArrowDown', 'PageDown'].includes(k)) { e.preventDefault(); song ? navigateSong(1) : goTo(app.index + 1); }
+  else if (k === ' ' && document.activeElement?.tagName !== 'BUTTON') { e.preventDefault(); $('follow').click(); }
+  else if (k.toLowerCase() === 'f') $('fullBtn').click();
+  else if (k.toLowerCase() === 'm') markVerse();
+});
+let wake = null;
+async function acquireWake() { try { wake = await navigator.wakeLock?.request('screen'); } catch { wake = null; } }
+function releaseWake() { wake?.release().catch(() => {}); wake = null; }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && app.mode?.running) acquireWake(); });
+
+/* ── Panel lateral (en móvil se abre a pantalla completa) ───────────── */
+// En computador el panel queda a la izquierda y el botón lo oculta o muestra;
+// en móvil el panel ocupa la pantalla en lugar de la letra.
+const wide = () => matchMedia('(min-width: 961px)').matches;
+function openPanel(open) {
+  document.body.classList.toggle('panel-open', open);
+  document.body.classList.toggle('panel-closed', !open);
+  $('panelBtn').setAttribute('aria-expanded', String(open));
+  $('panelBtn').textContent = open ? (wide() ? 'Ocultar panel' : 'Ver letra') : 'Canción y ajustes';
+}
+$('panelBtn').onclick = () => openPanel(!document.body.classList.contains('panel-open'));
+
+/* ── Ajustes ────────────────────────────────────────────────────────── */
+let settingsTimer = 0;
+function saveSettings() { store.kv.set('settings', app.settings).catch(() => {}); }
+function saveSettingsSoon() { clearTimeout(settingsTimer); settingsTimer = setTimeout(saveSettings, 400); }
+function applySettings() {
+  const s = app.settings;
+  $('engine').value = s.engine; $('lang').value = s.lang; $('key').value = s.key; $('lead').value = s.lead;
+  $('leadOut').textContent = s.lead.toFixed(2).replace('.', ',') + ' s'; $('autoNext').checked = s.autoNext; $('keepAudio').checked = s.keepAudio;
+  $('font').value = s.font; document.documentElement.style.setProperty('--size', s.font + 'px');
+  engineInfo(); applyView(); updateFollowButton();
+}
+for (let k = -5; k <= 6; k++) if (k) $('key').add(new Option((k > 0 ? '+' : '−') + Math.abs(k) + ' semitono' + (Math.abs(k) > 1 ? 's' : ''), String(k)));
+$('engine').onchange = () => { stopFollowing(); app.settings.engine = $('engine').value; engineInfo(); updateFollowButton(); saveSettings(); };
+$('lang').onchange = () => { if (app.mode?.running) stopFollowing(); app.settings.lang = $('lang').value; saveSettings(); };
+$('key').onchange = () => { app.settings.key = $('key').value; saveSettings(); if (app.mode === modes.music) app.mode.build(app.index); };
+$('lead').oninput = () => { app.settings.lead = Number($('lead').value); $('leadOut').textContent = app.settings.lead.toFixed(2).replace('.', ',') + ' s'; if (app.mode?.cursor) app.mode.cursor.lead = app.settings.lead; saveSettingsSoon(); };
+$('autoNext').onchange = () => { app.settings.autoNext = $('autoNext').checked; saveSettings(); };
+
+/* ── Repertorios y biblioteca ───────────────────────────────────────── */
+const activeSet = () => app.reps?.sets.find(r => r.id === app.reps.active) || app.reps?.sets[0];
+function saveReps() { return store.kv.set('reps', app.reps).catch(e => note('repStatus', 'No se pudo guardar: ' + e.message, 'error')); }
+function renderRepNav() {
+  const set = activeSet(); if (!set) return;
+  const i = set.songIds.indexOf(app.song?.id);
+  $('repLabel').textContent = set.name;
+  $('repCount').textContent = i >= 0 ? (i + 1) + ' de ' + set.songIds.length : set.songIds.length + ' canciones';
+  $('songPrev').disabled = i <= 0; $('songNext').disabled = i < 0 || i >= set.songIds.length - 1;
+}
+async function openSongById(id, { index = 0 } = {}) {
+  const song = app.library.find(s => s.id === id) || await store.songs.get(id);
+  if (song) await loadSong(song, { index });
+}
+function navigateSong(delta) {
+  const set = activeSet(), i = set.songIds.indexOf(app.song?.id), j = i + delta;
+  if (i >= 0 && j >= 0 && j < set.songIds.length) openSongById(set.songIds[j]);
+}
+$('songPrev').onclick = () => navigateSong(-1);
+$('songNext').onclick = () => navigateSong(1);
+$('openRep').onclick = () => { renderDialog(); note('repStatus', ''); $('repDialog').showModal(); };
+$('closeRep').onclick = () => $('repDialog').close();
+
+function songTags(s) {
+  const t = [];
+  if (s.fingerprint?.length) t.push(['huella', 'good']);
+  if (s.marks?.length) t.push(['tiempos', 'good']);
+  if (s.hasAudio) t.push(['MP3', '']);
+  if (!canonical(s.lyrics)) t.push(['sin letra', '']);
+  return t;
+}
+function songItem(s, actions, { current = false, onOpen } = {}) {
+  const li = document.createElement('li'); if (current) li.className = 'current';
+  const main = document.createElement('button'); main.className = 'main'; main.type = 'button';
+  main.textContent = s.title || 'Sin título';
+  for (const [t, cls] of songTags(s)) { const tag = document.createElement('span'); tag.className = 'tag ' + cls; tag.textContent = t; main.append(tag); }
+  if (s.artist) { const sm = document.createElement('small'); sm.textContent = s.artist; main.append(sm); }
+  main.onclick = onOpen;
+  li.append(main);
+  for (const [label, fn, aria, disabled] of actions) { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.onclick = fn; if (aria) b.setAttribute('aria-label', aria); b.disabled = !!disabled; li.append(b); }
+  return li;
+}
+function renderDialog() {
+  const set = activeSet();
+  $('repSelect').replaceChildren(...app.reps.sets.map(r => new Option(r.name, r.id))); $('repSelect').value = set.id;
+  $('deleteRep').disabled = app.reps.sets.length < 2;
+  const songsById = new Map(app.library.map(s => [s.id, s]));
+  const list = set.songIds.map(id => songsById.get(id)).filter(Boolean);
+  $('repList').replaceChildren(...(list.length ? list.map((s, i) => songItem(s, [
+    ['↑', () => moveInSet(i, -1), 'Subir ' + s.title, i === 0],
+    ['↓', () => moveInSet(i, 1), 'Bajar ' + s.title, i === list.length - 1],
+    ['Quitar', () => removeFromSet(s.id), 'Quitar ' + s.title],
+  ], { current: s.id === app.song?.id, onOpen: () => { openSongById(s.id); $('repDialog').close(); } })) : [Object.assign(document.createElement('li'), { className: 'note', textContent: 'Repertorio vacío. Agrega la canción actual, MP3 o canciones de la biblioteca.' })]));
+  const q = words($('libFilter').value).join(' ');
+  const lib = app.library.filter(s => !q || words(s.title + ' ' + (s.artist || '')).join(' ').includes(q)).sort((a, b) => a.title.localeCompare(b.title, 'es'));
+  $('libList').replaceChildren(...(lib.length ? lib.map(s => songItem(s, [
+    ['+ Rep.', () => addToSet(s.id), 'Agregar ' + s.title + ' al repertorio', set.songIds.includes(s.id)],
+    ['Eliminar', () => deleteSong(s), 'Eliminar ' + s.title],
+  ], { current: s.id === app.song?.id, onOpen: () => { openSongById(s.id); $('repDialog').close(); } })) : [Object.assign(document.createElement('li'), { className: 'note', textContent: app.library.length ? 'Sin resultados.' : 'Aún no hay canciones guardadas.' })]));
+  renderRepNav();
+}
+$('libFilter').oninput = renderDialog;
+async function mutateReps(fn) { fn(app.reps, activeSet()); await saveReps(); renderDialog(); }
+const moveInSet = (i, d) => mutateReps((r, set) => { const ids = set.songIds; [ids[i], ids[i + d]] = [ids[i + d], ids[i]]; });
+const removeFromSet = id => mutateReps((r, set) => { set.songIds = set.songIds.filter(x => x !== id); });
+const addToSet = id => mutateReps((r, set) => { if (!set.songIds.includes(id)) set.songIds.push(id); });
+$('repSelect').onchange = () => mutateReps(r => { r.active = $('repSelect').value; });
+$('createRep').onclick = () => {
+  const name = $('newRep').value.trim().slice(0, 100);
+  if (!name) { note('repStatus', 'Escribe un nombre.', 'error'); return; }
+  const id = uid(); $('newRep').value = '';
+  mutateReps(r => { r.sets.push({ id, name, songIds: [] }); r.active = id; });
+};
+$('renameRep').onclick = () => { const set = activeSet(), name = prompt('Nuevo nombre del repertorio', set.name)?.trim(); if (name) mutateReps((r, s) => { s.name = name.slice(0, 100); }); };
+$('deleteRep').onclick = () => {
+  const set = activeSet();
+  if (app.reps.sets.length < 2 || !confirm('¿Eliminar el repertorio «' + set.name + '»? Las canciones siguen en la biblioteca.')) return;
+  mutateReps(r => { r.sets = r.sets.filter(x => x.id !== set.id); r.active = r.sets[0].id; });
+};
+$('addCurrent').onclick = async () => {
+  const song = { ...app.song, ...readEditor() };
+  if (!song.lyrics && !song.fingerprint) { note('repStatus', 'La canción actual está vacía.', 'error'); return; }
+  await saveSong(song, { quiet: true }); app.song = song;
+  await addToSet(song.id); note('repStatus', 'Agregada: ' + song.title, 'ok');
+};
+async function deleteSong(s) {
+  if (!confirm('¿Eliminar «' + s.title + '» del dispositivo (letra, tiempos, huella y audio)?')) return;
+  await store.songs.remove(s.id); await store.audio.remove(s.id).catch(() => {});
+  app.library = app.library.filter(x => x.id !== s.id);
+  await mutateReps(r => { for (const set of r.sets) set.songIds = set.songIds.filter(x => x !== s.id); });
+  if (app.song?.id === s.id) { stopFollowing(); await loadSong({ ...s, id: uid(), fingerprint: null, hasAudio: false }); }
+}
+// Varios MP3 a la vez: cada uno se convierte en canción del repertorio.
+$('addMp3').onclick = () => $('mp3Files').click();
+$('mp3Files').onchange = async () => {
+  const files = [...$('mp3Files').files]; $('mp3Files').value = '';
+  let ok = 0;
+  for (const [n, file] of files.entries()) {
+    const song = { id: uid(), title: '', artist: '', lyrics: '', marks: null };
+    try {
+      const { lrcNote } = await importAudio(file, song, m => note('repStatus', (n + 1) + '/' + files.length + ' · ' + m));
+      await saveSong(song, { quiet: true }); await addToSet(song.id); ok++;
+      note('repStatus', (n + 1) + '/' + files.length + ' · ' + song.title + ': ' + lrcNote);
+    } catch (e) { note('repStatus', file.name + ': ' + e.message, 'error'); }
+  }
+  note('repStatus', ok + ' de ' + files.length + ' audios agregados. Revisa las canciones «sin letra» o sin «tiempos».', ok ? 'ok' : 'error');
+};
+// Búsqueda en LRCLIB
+$('searchForm').onsubmit = async e => {
+  e.preventDefault();
+  const q = $('query').value.trim(); if (!q) return;
+  $('searchList').replaceChildren(); note('searchStatus', 'Buscando…');
+  try {
+    const found = await lrclib.search(q);
+    note('searchStatus', found.length ? found.length + ' resultados.' : 'Sin resultados. Prueba con otras palabras.');
+    $('searchList').replaceChildren(...found.map(s => {
+      const view = { ...s, fingerprint: null, hasAudio: false };
+      return songItem(view, [['Agregar', () => addFound(s), 'Agregar ' + s.title]], { onOpen: () => addFound(s) });
+    }));
+  } catch (err) { note('searchStatus', err.message, 'error'); }
+};
+async function addFound(s) {
+  const song = { id: uid(), title: s.title, artist: s.artist, lyrics: s.lyrics, marks: s.marks, duration: s.duration, source: s.source };
+  await saveSong(song, { quiet: true }); await addToSet(song.id);
+  note('repStatus', 'Agregada «' + s.title + '»' + (s.marks ? ' con tiempos.' : '.') + ' Carga su MP3 para seguir a la banda en vivo.', 'ok');
+}
+// Exportar / importar (incluye tiempos y huella; el audio no, por tamaño).
+$('exportRep').onclick = () => {
+  const set = activeSet(), byId = new Map(app.library.map(s => [s.id, s]));
+  const data = {
+    format: 'canto-repertorio', version: 2, name: set.name,
+    songs: set.songIds.map(id => byId.get(id)).filter(Boolean).map(s => ({
+      title: s.title, artist: s.artist || '', lyrics: s.lyrics, ...(s.marks ? { marks: s.marks } : {}),
+      ...(s.fingerprint?.length ? { fingerprint: toBase64(s.fingerprint), duration: s.duration } : {}),
+    })),
+  };
+  const blob = new Blob([JSON.stringify(data)], { type: 'application/json' }), a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = (set.name.replace(/[^\p{L}\p{N} _-]/gu, '_') || 'repertorio') + '.json'; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+  note('repStatus', 'Repertorio exportado (' + Math.round(blob.size / 1024) + ' KB). En otro equipo funciona sin el MP3.', 'ok');
+};
+$('importRep').onclick = () => $('importFile').click();
+$('importFile').onchange = async () => {
+  const f = $('importFile').files[0]; $('importFile').value = ''; if (!f) return;
+  try {
+    if (f.size > 30e6) throw new Error('Archivo demasiado grande.');
+    const data = JSON.parse(await f.text());
+    if (data.format !== 'canto-repertorio' || !Array.isArray(data.songs)) throw new Error('No es un repertorio de Canto en vivo.');
+    const ids = [];
+    for (const x of data.songs.slice(0, 500)) {
+      if (typeof x.title !== 'string' || typeof x.lyrics !== 'string') continue;
+      const lyrics = canonical(x.lyrics), count = lyrics ? lyrics.split('\n').length : 0;
+      const rawMarks = Array.isArray(x.marks) ? x.marks : Array.isArray(x.musicTimes) ? x.musicTimes : null;
+      const marks = rawMarks && rawMarks.length === count && rawMarks.every((t, i) => Number.isFinite(t) && t >= 0 && (!i || t > rawMarks[i - 1])) ? rawMarks : null;
+      let fingerprint = null;
+      if (typeof x.fingerprint === 'string') { try { fingerprint = fromBase64(x.fingerprint); unpack(fingerprint); } catch { fingerprint = null; } }
+      const existing = app.library.find(s => s.title === x.title.trim() && canonical(s.lyrics) === lyrics);
+      const song = { ...(existing || { id: uid() }), title: x.title.trim().slice(0, 250), artist: String(x.artist || '').slice(0, 250), lyrics, marks: marks || existing?.marks || null, ...(fingerprint ? { fingerprint, duration: Number(x.duration) || fingerprint.length / 24 * HOP_S } : {}) };
+      await saveSong(song, { quiet: true }); ids.push(song.id);
+    }
+    const id = uid();
+    await mutateReps(r => { r.sets.push({ id, name: String(data.name || 'Importado').slice(0, 100), songIds: ids }); r.active = id; });
+    note('repStatus', 'Importadas ' + ids.length + ' canciones.', 'ok');
+  } catch (e) { note('repStatus', 'No se pudo importar: ' + e.message, 'error'); }
+};
+
+/* ── Sesión, sin conexión e instalación ─────────────────────────────── */
+let sessionTimer = 0;
+function saveSession() {
+  clearTimeout(sessionTimer);
+  sessionTimer = setTimeout(() => store.kv.set('session', { songId: app.library.some(s => s.id === app.song?.id) ? app.song.id : null, index: app.index }).catch(() => {}), 500);
+}
+function net() { const off = !navigator.onLine; $('netBadge').textContent = off ? 'Sin Internet' : 'En línea'; $('netBadge').className = 'badge' + (off ? ' off' : ''); offlineInfo(); }
+addEventListener('online', net); addEventListener('offline', net);
+async function offlineInfo() {
+  const sw = !!navigator.serviceWorker?.controller, u = await store.usage();
+  const m = k => app.models[k] === 'ready' ? 'listo' : 'sin descargar';
+  $('offlineInfo').textContent = (sw ? 'La app está guardada y abre sin Internet. ' : 'La app aún no está guardada para usar sin Internet (ábrela una vez por HTTPS). ') +
+    'Música en vivo y Pista: siempre sin Internet. Whisper: ' + m('whisper') + '. Fonético: ' + m('phones') + '. Voz del navegador y búsqueda de letras: necesitan Internet.' +
+    (u ? ' Espacio usado: ' + (u.used / 1048576).toFixed(1) + ' MB.' : '');
+}
+$('persistBtn').onclick = async () => { const ok = await store.persist(); say(ok ? 'El navegador no borrará los datos guardados por falta de espacio.' : 'El navegador no concedió la protección; los datos siguen guardados, pero podría limpiarlos si falta espacio. Instalar la app ayuda.', !ok); };
+let installPrompt = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; $('installBtn').hidden = false; });
+$('installBtn').onclick = async () => { if (!installPrompt) return; const p = installPrompt; installPrompt = null; await p.prompt(); $('installBtn').hidden = true; };
+addEventListener('pagehide', () => { if (app.mode?.running) stopFollowing(); });
+
+/* ── Arranque ───────────────────────────────────────────────────────── */
+async function init() {
+  status('Cargando…');
+  try {
+    const legacy = await migrateLegacy(store);
+    const [settings, library, reps, session, models] = await Promise.all([
+      store.kv.get('settings', null), store.songs.all(), store.kv.get('reps', null), store.kv.get('session', null), store.kv.get('models', {}),
+    ]);
+    app.settings = { ...DEFAULT_SETTINGS, ...(legacy?.settings || {}), ...(settings || {}) };
+    app.library = library; app.models = models || {};
+    app.reps = reps?.sets?.length ? reps : { active: 'r1', sets: [{ id: 'r1', name: 'Mi repertorio', songIds: [] }] };
+    if (!reps) await saveReps();
+    applySettings(); openPanel(wide());
+    const last = session?.songId && library.find(s => s.id === session.songId);
+    await loadSong(last || library[0] || { id: uid(), ...DEMO, marks: null }, { index: last ? session.index : 0 });
+    if (legacy?.count) say('Se importaron ' + legacy.count + ' canciones de la versión anterior.');
+    status('Listo');
+  } catch (e) {
+    status('Error', 'error'); say('No se pudo abrir el almacenamiento local: ' + e.message + '. Puedes usar la app, pero no se guardarán cambios.', true);
+    applySettings(); app.reps = { active: 'r1', sets: [{ id: 'r1', name: 'Mi repertorio', songIds: [] }] };
+    await loadSong({ id: uid(), ...DEMO, marks: null });
+  }
+  if (!window.SpeechRecognition && !window.webkitSpeechRecognition) $('engine').querySelector('[value=voice]').textContent += ' · no disponible aquí';
+  net();
+  if ('serviceWorker' in navigator && isSecureContext) {
+    navigator.serviceWorker.register('./sw.js').then(() => navigator.serviceWorker.ready).then(offlineInfo).catch(() => {});
+    navigator.serviceWorker.addEventListener('controllerchange', offlineInfo);
+  }
+}
+init();

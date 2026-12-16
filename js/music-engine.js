@@ -1,0 +1,312 @@
+// Seguimiento musical local: compara la armonía que capta el micrófono con
+// la huella de una grabación de referencia. No usa red ni modelos.
+//
+// 1. Cada 128 ms se calcula un vector de 24 valores: 12 clases de altura
+//    (do, do#, …, si) de todo el espectro y 12 solo de los graves.
+// 2. Un modelo oculto de Markov recorre TODA la referencia a la vez: en
+//    cada cuadro la posición puede quedarse, avanzar 1 o 2 cuadros
+//    (tempo de 0× a 2×) o, con probabilidad muy baja, saltar a cualquier
+//    punto. Así sigue de forma continua, pero también encuentra a la banda
+//    si repite un coro, se salta una parte o arranca en otro lugar.
+// 3. Se ejecutan 12 modelos en paralelo, uno por transposición, para que
+//    funcione aunque la banda toque en otro tono que la grabación.
+// Todo cabe en ~2 ms por cuadro en un teléfono.
+
+export const SR = 16000;
+export const N = 4096;           // ventana de análisis (256 ms)
+export const HOP = 2048;         // un cuadro nuevo cada 128 ms
+export const HOP_S = HOP / SR;
+export const DIM = 24;
+const SMOOTH = 3;                // promedio causal de 3 cuadros
+
+function makeFFT(n) {
+  const levels = Math.log2(n);
+  const rev = new Uint32Array(n);
+  for (let i = 0; i < n; i++) {
+    let v = 0, j = i;
+    for (let b = 0; b < levels; b++) { v = (v << 1) | (j & 1); j >>= 1; }
+    rev[i] = v;
+  }
+  const cos = new Float64Array(n / 2), sin = new Float64Array(n / 2);
+  for (let i = 0; i < n / 2; i++) { cos[i] = Math.cos(2 * Math.PI * i / n); sin[i] = -Math.sin(2 * Math.PI * i / n); }
+  return (re, im) => {
+    for (let i = 0; i < n; i++) {
+      const j = rev[i];
+      if (j > i) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
+    }
+    for (let size = 2; size <= n; size <<= 1) {
+      const half = size >> 1, step = n / size;
+      for (let i = 0; i < n; i += size) {
+        for (let j = 0, k = 0; j < half; j++, k += step) {
+          const a = i + j, b = a + half;
+          const tr = re[b] * cos[k] - im[b] * sin[k];
+          const ti = re[b] * sin[k] + im[b] * cos[k];
+          re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti;
+        }
+      }
+    }
+  };
+}
+
+/** Convierte bloques de N muestras a 16 kHz en vectores de armonía. */
+export class FeatureExtractor {
+  constructor({ minRms = 0.002 } = {}) {
+    this.minRms = minRms;
+    this.fft = makeFFT(N);
+    this.re = new Float64Array(N);
+    this.im = new Float64Array(N);
+    this.win = new Float64Array(N);
+    for (let i = 0; i < N; i++) this.win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (N - 1));
+    const bins = [], cls = [], wts = [], bass = [];
+    for (let k = 1; k < N / 2; k++) {
+      const hz = k * SR / N;
+      if (hz < 55 || hz > 4200) continue;
+      const midi = 69 + 12 * Math.log2(hz / 440), near = Math.round(midi), d = Math.abs(midi - near);
+      if (d > 0.45) continue;
+      bins.push(k); cls.push(((near % 12) + 12) % 12); wts.push(1 - 1.6 * d * d); bass.push(hz < 260 ? 1 : 0);
+    }
+    this.bins = Int32Array.from(bins); this.cls = Uint8Array.from(cls);
+    this.wts = Float64Array.from(wts); this.bass = Uint8Array.from(bass);
+  }
+  /** @returns {Float32Array|null} null si es silencio o ruido sin altura. */
+  compute(frame) {
+    const { re, im, win } = this;
+    let energy = 0;
+    for (let i = 0; i < N; i++) { const x = frame[i] || 0; energy += x * x; re[i] = x * win[i]; im[i] = 0; }
+    if (Math.sqrt(energy / N) < this.minRms) return null;
+    this.fft(re, im);
+    const out = new Float32Array(DIM);
+    const { bins, cls, wts, bass } = this;
+    for (let b = 0; b < bins.length; b++) {
+      const k = bins[b], mag = Math.hypot(re[k], im[k]);
+      const v = Math.log1p(mag) * wts[b];
+      out[cls[b]] += v;
+      if (bass[b]) out[12 + cls[b]] += v;
+    }
+    // Contraste armónico: el ruido y los aplausos reparten la energía por
+    // igual entre las 12 notas; la música la concentra en algunas.
+    let mean = 0, varc = 0;
+    for (let p = 0; p < 12; p++) mean += out[p];
+    mean /= 12;
+    for (let p = 0; p < 12; p++) varc += (out[p] - mean) ** 2;
+    const cv = mean > 0 ? Math.sqrt(varc / 12) / mean : 0;
+    const strength = Math.max(0, Math.min(1, (cv - 0.17) / 0.12));
+    if (strength < 0.08) return null;
+    const v = normalize(out);
+    if (v) v.strength = strength;
+    return v;
+  }
+}
+
+// Quita el componente plano (ruido, aplausos, voz hablada) y normaliza cada
+// mitad. Devuelve null si no queda contenido armónico.
+function normalize(v) {
+  let ok = false;
+  for (let h = 0; h < 2; h++) {
+    let mean = 0;
+    for (let p = 0; p < 12; p++) mean += v[h * 12 + p];
+    mean /= 12;
+    let sum = 0;
+    for (let p = 0; p < 12; p++) { const x = Math.max(0, v[h * 12 + p] - 0.6 * mean); v[h * 12 + p] = x; sum += x * x; }
+    const norm = Math.sqrt(sum);
+    if (norm > 1e-6) { for (let p = 0; p < 12; p++) v[h * 12 + p] /= norm; if (h === 0) ok = true; }
+    else for (let p = 0; p < 12; p++) v[h * 12 + p] = 0;
+  }
+  return ok ? v : null;
+}
+
+/** Promedio causal de los últimos cuadros (reduce ruido, añade ~1 cuadro de retardo). */
+export class Smoother {
+  constructor(size = SMOOTH) { this.size = size; this.hist = []; }
+  reset() { this.hist = []; }
+  push(v) {
+    this.hist.push(v);
+    if (this.hist.length > this.size) this.hist.shift();
+    const acc = new Float32Array(DIM);
+    let n = 0, strength = 0;
+    for (const f of this.hist) if (f) { n++; strength += f.strength ?? 1; for (let j = 0; j < DIM; j++) acc[j] += f[j]; }
+    if (!v || !n) return null;
+    const out = normalize(acc);
+    if (out) out.strength = Math.min(v.strength ?? 1, strength / n);
+    return out;
+  }
+}
+
+/** Analiza una señal completa (Float32Array mono a 16 kHz). */
+export async function analyze(samples, { onProgress, signal, yieldEvery = 200 } = {}) {
+  const fx = new FeatureExtractor(), sm = new Smoother(), frames = [];
+  const buf = new Float32Array(N), total = Math.max(0, Math.floor((samples.length - N) / HOP) + 1);
+  for (let i = 0; i < total; i++) {
+    if (signal?.aborted) throw new Error('Operación cancelada.');
+    buf.set(samples.subarray(i * HOP, i * HOP + N));
+    frames.push(sm.push(fx.compute(buf)));
+    if (yieldEvery && i % yieldEvery === 0) { onProgress?.(i / total); await new Promise(r => setTimeout(r, 0)); }
+  }
+  onProgress?.(1);
+  return frames;
+}
+
+/** Huella compacta: 24 bytes por cuadro (~190 B/s). Un cuadro nulo = ceros. */
+export function pack(frames) {
+  const out = new Uint8Array(frames.length * DIM);
+  frames.forEach((f, i) => { if (f) for (let j = 0; j < DIM; j++) out[i * DIM + j] = Math.round(Math.max(0, Math.min(1, f[j])) * 255); });
+  return out;
+}
+export function unpack(bytes) {
+  if (!bytes || bytes.length % DIM) throw new Error('Huella inválida');
+  const frames = [];
+  for (let i = 0; i < bytes.length; i += DIM) {
+    let any = false;
+    const f = new Float32Array(DIM);
+    for (let j = 0; j < DIM; j++) { f[j] = bytes[i + j] / 255; if (f[j]) any = true; }
+    frames.push(any ? f : null);
+  }
+  return frames;
+}
+
+const DEFAULTS = {
+  beta: 9,          // cuán estricta es la comparación de armonía
+  stay: 0.25, step: 0.5, skip: 0.25,   // movimientos por cuadro
+  jump: 2e-3,       // probabilidad de salto a cualquier punto por cuadro
+  forget: 0.97,     // memoria del puntaje de cada tono (~4 s)
+  keySwitch: 4,     // ventaja necesaria (log) para cambiar de tono
+  minStrength: 0.5, // contraste armónico mínimo para mover la posición
+};
+
+/**
+ * Seguidor de posición. `push(vector|null)` por cada cuadro de 128 ms.
+ * @param {Array<Float32Array|null>} ref huella de referencia
+ */
+export class Follower {
+  constructor(ref, opts = {}) {
+    this.o = { ...DEFAULTS, ...opts };
+    const M = this.M = ref.length;
+    if (M < 8) throw new Error('Referencia demasiado corta');
+    this.ref = new Float32Array(M * DIM);
+    this.valid = new Uint8Array(M);
+    ref.forEach((f, i) => { if (f) { this.ref.set(f, i * DIM); this.valid[i] = 1; } });
+    this.shifts = opts.autoKey === false ? [opts.shift || 0] : Array.from({ length: 12 }, (_, i) => i);
+    this.alpha = this.shifts.map(() => new Float64Array(M));
+    this.score = new Float64Array(this.shifts.length);
+    this.tmp = new Float64Array(M);
+    this.rot = new Float32Array(DIM);
+    this.prefix = new Float64Array(M + 1);
+    this.active = 0;
+    this.seek(opts.startSeconds ?? 0, opts.startSpread);
+  }
+  /** Reinicia la creencia alrededor de un instante (p. ej. al tocar «siguiente»). */
+  seek(seconds = 0, spread = 2) {
+    const c = seconds / HOP_S, sd = Math.max(1, spread / HOP_S), M = this.M;
+    for (const a of this.alpha) {
+      let sum = 0;
+      for (let j = 0; j < M; j++) { a[j] = 0.15 / M + Math.exp(-0.5 * ((j - c) / sd) ** 2); sum += a[j]; }
+      for (let j = 0; j < M; j++) a[j] /= sum;
+    }
+    this.score.fill(0);
+    this.frames = 0; this.silence = 0;
+    this.last = { frame: Math.max(0, Math.min(M - 1, Math.round(c))), seconds: Math.max(0, seconds), confidence: 0, shift: this.shifts[this.active], locked: false };
+    return this.last;
+  }
+  push(obs) {
+    // Sin música clara (silencio, pausa, ruido): mantener la posición.
+    if (!obs || (obs.strength ?? 1) < this.o.minStrength) { this.silence++; this.last = { ...this.last, silent: true }; return this.last; }
+    this.silence = 0; this.frames++;
+    const { M, ref, valid, tmp, rot, o } = this;
+    const beta = o.beta * Math.min(1, 0.4 + (obs.strength ?? 1));
+    const pj = o.jump / M, stay = (1 - o.jump) * o.stay, step = (1 - o.jump) * o.step, skip = (1 - o.jump) * o.skip;
+    for (let s = 0; s < this.shifts.length; s++) {
+      const sh = this.shifts[s];
+      for (let q = 0; q < 12; q++) { rot[q] = obs[(q + sh) % 12]; rot[12 + q] = obs[12 + (q + sh) % 12]; }
+      const a = this.alpha[s];
+      let total = 0;
+      for (let j = 0; j < M; j++) {
+        let sim = 0.35;
+        if (valid[j]) {
+          const base = j * DIM;
+          let x = 0, y = 0;
+          for (let q = 0; q < 12; q++) { x += rot[q] * ref[base + q]; y += rot[12 + q] * ref[base + 12 + q]; }
+          sim = 0.78 * x + 0.22 * y;
+        }
+        const prior = stay * a[j] + (j ? step * a[j - 1] : 0) + (j > 1 ? skip * a[j - 2] : 0) + pj;
+        const v = prior * Math.exp(beta * (sim - 1));
+        tmp[j] = v; total += v;
+      }
+      if (!(total > 0)) { a.fill(1 / M); continue; }
+      for (let j = 0; j < M; j++) a[j] = tmp[j] / total;
+      this.score[s] = this.score[s] * o.forget + Math.log(total);
+    }
+    if (this.shifts.length > 1) {
+      let best = this.active;
+      for (let s = 0; s < this.shifts.length; s++) if (this.score[s] > this.score[best]) best = s;
+      if (best !== this.active && this.score[best] - this.score[this.active] > o.keySwitch) this.active = best;
+    }
+    this.last = this.estimate();
+    return this.last;
+  }
+  estimate() {
+    const a = this.alpha[this.active], M = this.M, P = this.prefix;
+    for (let j = 0; j < M; j++) P[j + 1] = P[j] + a[j];
+    const w = 3, wide = 8;
+    let best = 0, bestMass = -1;
+    for (let j = 0; j < M; j++) {
+      const m = P[Math.min(M, j + w + 1)] - P[Math.max(0, j - w)];
+      if (m > bestMass) { bestMass = m; best = j; }
+    }
+    const confidence = P[Math.min(M, best + wide + 1)] - P[Math.max(0, best - wide)];
+    // Media local ponderada: posición con resolución menor que un cuadro.
+    let num = 0, den = 0;
+    for (let j = Math.max(0, best - w); j <= Math.min(M - 1, best + w); j++) { num += j * a[j]; den += a[j]; }
+    const frame = den ? num / den : best;
+    return { frame, seconds: frame * HOP_S, confidence, shift: this.shifts[this.active], locked: confidence >= 0.5, silent: false };
+  }
+}
+
+/**
+ * Convierte la posición musical en el verso a mostrar, con anticipación y
+ * protección contra parpadeos. `marks[i]` = segundo en que empieza el verso i.
+ */
+export class VerseCursor {
+  constructor(marks, { lead = 0.45, minConfidence = 0.5, confirmFrames = 3 } = {}) {
+    this.marks = marks; this.lead = lead; this.minConfidence = minConfidence; this.confirmFrames = confirmFrames;
+    this.index = 0; this.pending = null;
+  }
+  verseAt(seconds) {
+    const m = this.marks;
+    let lo = 0, hi = m.length - 1;
+    if (seconds < m[0]) return 0;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (m[mid] <= seconds) lo = mid; else hi = mid - 1; }
+    return lo;
+  }
+  set(index) { this.index = index; this.pending = null; }
+  /** @returns {number|null} nuevo verso, o null si no hay cambio. */
+  update(est) {
+    if (!est || est.silent || est.confidence < this.minConfidence) { this.pending = null; return null; }
+    const target = this.verseAt(est.seconds + this.lead), cur = this.index;
+    if (target === cur) { this.pending = null; return null; }
+    // Avance normal al verso siguiente: inmediato.
+    if (target === cur + 1) { this.index = target; this.pending = null; return target; }
+    // Retroceso de un verso justo en el borde: suele ser ruido, se ignora.
+    if (target === cur - 1 && est.seconds + this.lead > this.marks[cur] - 0.5) return null;
+    // Saltos mayores: deben repetirse varios cuadros seguidos.
+    if (this.pending && this.pending.index === target) {
+      if (++this.pending.count >= this.confirmFrames) { this.index = target; this.pending = null; return target; }
+    } else this.pending = { index: target, count: 1 };
+    return null;
+  }
+  /** Fracción (0–1) recorrida del verso actual, para resaltar la línea. */
+  progress(seconds) {
+    const m = this.marks, i = this.index, start = m[i], end = m[i + 1] ?? (start + 4);
+    return Math.max(0, Math.min(1, (seconds + this.lead - start) / Math.max(0.5, end - start)));
+  }
+}
+
+export function toBase64(bytes) {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(s);
+}
+export function fromBase64(s) {
+  const raw = atob(s), out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
