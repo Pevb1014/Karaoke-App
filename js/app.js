@@ -498,7 +498,7 @@ function afterNewAudio(ready) {
 }
 const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const pct = x => Math.round(x * 100) + '%';
-async function autoMarks({ auto = false, upgrade = false, redraft = false } = {}) {
+async function autoMarks({ auto = false, upgrade = false, redraft = false, draftText = '' } = {}) {
   const precise = upgrade || app.models['align-precise'] === 'ready';
   if (aligning) { aligning.cancel(); return; }
   if (recording) return;
@@ -506,6 +506,9 @@ async function autoMarks({ auto = false, upgrade = false, redraft = false } = {}
   const btn = $('autoMarks'), report = $('autoReport');
   const ed = readEditor(), song = { ...app.song, ...ed };
   if (song.title === 'Sin título') song.title = app.song.title || '';
+  // Si corregiste el borrador antes de pedir el modelo preciso, se respeta
+  // tu letra: solo se recalculan los tiempos.
+  if (redraft && canonical(ed.lyrics) !== canonical(draftText)) redraft = false;
   const lines = redraft ? [] : canonical(ed.lyrics).split('\n').filter(Boolean);
   if (!auto && !upgrade && app.hasMarks() && sameLines(lines, app.lines) && !confirm('Esta canción ya tiene tiempos. ¿Sacarlos de nuevo desde el audio? (Verás qué cambia y podrás revisar la letra.)')) return;
   report.hidden = true; report.replaceChildren();
@@ -539,7 +542,7 @@ function showAlignReport(r, song, lines, secs, precise) {
   const offerPrecise = (redraft = false) => {
     if (precise) return;
     parts.push('<p>El modelo preciso entiende mejor las voces difíciles (pesa 250 MB y tarda el doble; se descarga una vez).</p>');
-    btn('Mejorar con el modelo preciso', () => { report.hidden = true; autoMarks({ upgrade: true, redraft }); });
+    btn('Mejorar con el modelo preciso', () => { report.hidden = true; autoMarks({ upgrade: true, redraft, draftText: redraft ? r.draft.lines.join('\n') : '' }); });
   };
   if (r.verdict === 'novoice') {
     note('autoStatus', 'No se entendió voz cantada en el audio' + took + '. ¿Es instrumental o la voz está muy baja? Marca los tiempos a mano.', 'error');
