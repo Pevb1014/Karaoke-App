@@ -130,7 +130,10 @@ function setLines(lyrics) {
   app.phoneRefs = app.lines.map(spanishPhones);
 }
 async function loadSong(song, { index = 0 } = {}) {
-  if (app.song?.id !== song.id) { $('autoReport').hidden = true; note('autoStatus', AUTO_INFO); aligning?.cancel(); }
+  if (app.song?.id !== song.id) {
+    $('autoReport').hidden = true; note('autoStatus', AUTO_INFO); aligning?.cancel();
+    store.kv.get(CKPT, null).then(c => { if (c?.songId === song.id && app.song?.id === song.id && !aligning) note('autoStatus', '«Sacar tiempos» quedó a medias (¿se suspendió el celular?). Púlsalo para continuar donde iba.'); }).catch(() => {});
+  }
   app.song = song;
   setLines(song.lyrics);
   app.index = Math.max(0, Math.min(app.lines.length - 1, index));
@@ -408,25 +411,82 @@ async function songSamples(song) {
   lastSamples = { id: song.id, ...d };
   return lastSamples;
 }
-/** Transcribe con tiempos por palabra en un worker que se cierra al terminar. */
-function transcribe(samples, onInfo, kind = 'align') {
+/**
+ * Transcribe con tiempos por palabra en un worker que se cierra al terminar.
+ * Guarda cada tramo de 30 s en el dispositivo: si el celular se suspende y el
+ * proceso se congela o la página se recarga, continúa donde iba.
+ */
+const CKPT = 'alignCheckpoint';
+function transcribe(samples, onInfo, kind = 'align', songId = '') {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('../asr-worker.js?mode=' + kind, import.meta.url), { type: 'module', name: kind });
-    const done = f => x => { worker.terminate(); aligning = null; f(x); };
-    const ok = done(resolve), bad = done(reject);
-    aligning = { cancel: () => bad(new Error('Cancelado.')) };
-    worker.onerror = e => bad(new Error(e.message || 'No se pudo iniciar el reconocimiento.'));
-    worker.onmessage = ({ data: d }) => {
-      if (d.fatal) bad(new Error(navigator.onLine ? d.fatal : 'Sin Internet y el modelo aún no está descargado.'));
-      else if (d.loading) onInfo('Preparando el modelo · ' + d.loading);
-      else if (d.ready) {
-        if (app.models[kind] !== 'ready') { app.models[kind] = 'ready'; store.kv.set('models', app.models); offlineInfo(); }
-        onInfo('Escuchando la canción…');
-        const copy = samples.slice();
-        worker.postMessage({ id: 1, audio: copy, language: (app.settings.lang || 'es').slice(0, 2) }, [copy.buffer]);
-      } else if (d.progress != null) onInfo('Escuchando la canción · ' + Math.round(d.progress * 100) + '%');
-      else if (d.id === 1) d.error ? bad(new Error(d.error)) : ok(d.words);
+    const sig = songId + '|' + kind + '|' + samples.length;
+    let worker = null, lastSign = 0, finished = false, retries = 0, done = {}, started = false;
+    const save = () => store.kv.set(CKPT, { sig, songId, done }).catch(() => {}); // un tramo cada pocos segundos: guardar ya
+    const end = (f, x) => {
+      if (finished) return; finished = true;
+      worker?.terminate(); worker = null; aligning = null;
+      if (!app.mode?.running) releaseWake();
+      f(x);
     };
+    // Un corte (pantalla apagada, red que se cae a mitad de la descarga del
+    // modelo) no es definitivo: se espera a volver y se continúa.
+    let waiting = false;
+    const whenBack = () => new Promise(r => {
+      const ok = () => document.visibilityState === 'visible' && navigator.onLine;
+      if (ok()) return setTimeout(r, 1500);
+      const check = () => { if (ok()) { removeEventListener('online', check); document.removeEventListener('visibilitychange', check); setTimeout(r, 1500); } };
+      addEventListener('online', check); document.addEventListener('visibilitychange', check);
+    });
+    const retry = async err => {
+      if (finished || waiting) return;
+      if (retries++ >= 5) return end(reject, err);
+      worker?.terminate(); worker = null; waiting = true;
+      onInfo(document.hidden || !navigator.onLine ? 'En pausa: continúa al volver a la pantalla' + (navigator.onLine ? '' : ' y tener conexión') + '…' : 'Se interrumpió; continuando donde iba…');
+      await whenBack();
+      waiting = false;
+      if (!finished) launch();
+    };
+    const launch = () => {
+      worker?.terminate();
+      worker = new Worker(new URL('../asr-worker.js?mode=' + kind, import.meta.url), { type: 'module', name: kind });
+      lastSign = performance.now();
+      worker.onerror = e => retry(new Error(e.message || 'No se pudo iniciar el reconocimiento.'));
+      worker.onmessage = ({ data: d }) => {
+        lastSign = performance.now();
+        if (d.loading || d.ready) started = true;
+        if (d.fatal) {
+          // Sin modelo descargado y sin red no hay nada que hacer; cualquier
+          // otro fallo (descarga cortada, proceso congelado) se reintenta.
+          if (!navigator.onLine && !started && app.models[kind] !== 'ready' && !document.hidden) end(reject, new Error('Sin Internet y el modelo aún no está descargado. Conéctate una vez para descargarlo.'));
+          else retry(new Error(d.fatal));
+        }
+        else if (d.loading) onInfo('Preparando el modelo · ' + d.loading);
+        else if (d.ready) {
+          if (app.models[kind] !== 'ready') { app.models[kind] = 'ready'; store.kv.set('models', app.models); offlineInfo(); }
+          const n = Object.keys(done).length;
+          onInfo(n ? 'Continuando donde iba…' : 'Escuchando la canción…');
+          const copy = samples.slice();
+          worker.postMessage({ id: 1, audio: copy, language: (app.settings.lang || 'es').slice(0, 2), done }, [copy.buffer]);
+        } else if (d.window) { done[d.window] = d.chunks; save(); }
+        else if (d.progress != null) onInfo('Escuchando la canción · ' + Math.round(d.progress * 100) + '%' + (document.hidden ? '' : ' · deja la pantalla encendida'));
+        else if (d.id === 1) {
+          if (d.error) retry(new Error(d.error));
+          else { store.kv.remove(CKPT).catch(() => {}); end(resolve, d.words); }
+        }
+      };
+    };
+    aligning = {
+      cancel: () => end(reject, new Error('Cancelado.')),
+      // Sin noticias del worker por un buen rato mientras la pantalla estuvo apagada: se congeló.
+      stalled: away => away > 15000 && performance.now() - lastSign > 15000,
+      restart: () => { if (waiting) return; retries = 0; onInfo('Continuando donde iba…'); launch(); },
+    };
+    acquireWake(); // la pantalla encendida evita que el celular congele el proceso
+    store.kv.get(CKPT, null).catch(() => null).then(saved => {
+      if (finished) return;
+      if (saved?.sig === sig && saved.done) done = saved.done;
+      launch();
+    });
   });
 }
 /** Tras cargar o grabar audio: si faltan tiempos, sacarlos (si el modelo ya está). */
@@ -458,7 +518,7 @@ async function autoMarks({ auto = false, upgrade = false, redraft = false } = {}
   btn.textContent = 'Cancelar'; btn.classList.remove('primary');
   const t0 = performance.now();
   try {
-    const chunks = await transcribe(input.samples, m => note('autoStatus', m), precise ? 'align-precise' : 'align');
+    const chunks = await transcribe(input.samples, m => note('autoStatus', m), precise ? 'align-precise' : 'align', song.id);
     const r = alignLyrics(lines, chunks, { duration: input.duration });
     showAlignReport(r, song, lines, ((performance.now() - t0) / 1000), precise);
   } catch (e) { note('autoStatus', e.message === 'Cancelado.' ? 'Cancelado.' : 'No se pudieron sacar los tiempos: ' + e.message, e.message === 'Cancelado.' ? '' : 'error'); }
@@ -598,6 +658,12 @@ const FAIL = {
   ended: 'La escucha de voz se cortó varias veces. Pulsa 🎤 Escuchar de nuevo.',
 };
 function fail(code, detail = '') {
+  // Con la pantalla apagada el sistema corta el micrófono: no es un error,
+  // se retoma solo al volver.
+  if (code === 'audio-capture' && (document.hidden || hiddenAt) && app.mode) {
+    app.mode.stop(); app.mode = null; resumeFollowing = true; releaseWake(); updateFollowButton();
+    status('En pausa: pantalla apagada'); return;
+  }
   app.mode?.stop(); app.mode = null; releaseWake(); updateFollowButton();
   status('Detenido', 'error');
   say((FAIL[code] || 'No se pudo iniciar el seguimiento.') + (detail && !FAIL[code] ? ' ' + detail : ''), true);
@@ -693,7 +759,38 @@ document.addEventListener('keydown', e => {
 let wake = null;
 async function acquireWake() { try { wake = await navigator.wakeLock?.request('screen'); } catch { wake = null; } }
 function releaseWake() { wake?.release().catch(() => {}); wake = null; }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && app.mode?.running) acquireWake(); });
+/* ── Suspensión del celular ──────────────────────────────────────────
+   Al apagarse la pantalla el sistema pausa o corta el micrófono y congela
+   los procesos. Al volver: se reanuda la escucha (o se reinicia si el
+   micrófono se perdió) y continúa «Sacar tiempos» donde iba. */
+let resumeFollowing = false, hiddenAt = 0;
+async function backToForeground() {
+  const away = hiddenAt ? performance.now() - hiddenAt : 0;
+  hiddenAt = 0;
+  if (resumeFollowing && !app.mode) {
+    resumeFollowing = false;
+    await startFollowing();
+    if (app.mode?.running) say('Se reanudó la escucha.');
+  } else if (app.mode?.running) {
+    acquireWake();
+    const mic = app.mode.mic;
+    if (mic && !mic.healthy && !(await mic.revive())) {
+      // El micrófono no volvió: reiniciar el modo (la posición se conserva).
+      app.mode.stop(); app.mode = null;
+      await startFollowing();
+    }
+  }
+  if (aligning?.stalled?.(away)) aligning.restart();
+  else if (aligning) acquireWake();
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') backToForeground();
+  else hiddenAt = performance.now();
+});
+addEventListener('pageshow', e => { if (e.persisted) backToForeground(); });
+// Chrome en Android congela las páginas en segundo plano (Page Lifecycle).
+document.addEventListener('freeze', () => { hiddenAt ||= performance.now(); });
+document.addEventListener('resume', () => backToForeground());
 
 /* ── Panel lateral (en móvil se abre a pantalla completa) ───────────── */
 // En computador el panel queda a la izquierda y el botón lo oculta o muestra;
@@ -899,18 +996,86 @@ function saveSession() {
 }
 function net() { const off = !navigator.onLine; $('netBadge').textContent = off ? 'Sin Internet' : 'En línea'; $('netBadge').className = 'badge' + (off ? ' off' : ''); offlineInfo(); }
 addEventListener('online', net); addEventListener('offline', net);
-async function offlineInfo() {
-  const sw = !!navigator.serviceWorker?.controller, u = await store.usage();
-  const m = k => app.models[k] === 'ready' ? 'listo' : 'sin descargar';
-  $('offlineInfo').textContent = (sw ? 'La app está guardada y abre sin Internet. ' : 'La app aún no está guardada para usar sin Internet (ábrela una vez por HTTPS). ') +
-    'Escuchar instrumentos y voz, y el ensayo con audio: siempre sin Internet. Whisper: ' + m('whisper') + '. Fonético: ' + m('phones') + '. Sacar tiempos del audio: ' + m('align') + ' (preciso: ' + m('align-precise') + '). Voz del navegador y búsqueda de letras: necesitan Internet.' +
-    (u ? ' Espacio usado: ' + (u.used / 1048576).toFixed(1) + ' MB.' : '');
+/* Lista de lo que queda guardado en el dispositivo para usar sin Internet. */
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const MODEL_FILES = {
+  align: 'whisper-base_timestamped', 'align-precise': 'whisper-small_timestamped',
+  whisper: 'whisper-tiny', phones: 'wav2vec2-lv-60-espeak-cv-ft-ONNX',
+};
+/** ¿Están los pesos del modelo en la caché del navegador? (los datos pueden borrarse aunque la app crea que no) */
+async function modelCached(kind) {
+  try {
+    if (!('caches' in self)) return false;
+    const keys = (await (await caches.open('transformers-cache')).keys()).map(r => r.url);
+    const mine = keys.filter(u => u.includes('/' + MODEL_FILES[kind] + '/'));
+    return mine.some(u => /encoder|model_quantized|model\.onnx/.test(u)) && (kind === 'phones' || mine.some(u => /decoder/.test(u)));
+  } catch { return false; }
 }
-$('persistBtn').onclick = async () => { const ok = await store.persist(); say(ok ? 'El navegador no borrará los datos guardados por falta de espacio.' : 'El navegador no concedió la protección; los datos siguen guardados, pero podría limpiarlos si falta espacio. Instalar la app ayuda.', !ok); };
+async function shellCached() {
+  try { return !!navigator.serviceWorker?.controller && (await caches.keys()).some(k => k.startsWith('canto-shell-')); } catch { return false; }
+}
+async function offlineInfo() {
+  const [shell, persisted, u, alignOk, preciseOk, whisperOk, phonesOk] = await Promise.all([
+    shellCached(), navigator.storage?.persisted?.().catch(() => false) ?? false, store.usage(),
+    modelCached('align'), modelCached('align-precise'), modelCached('whisper'), modelCached('phones'),
+  ]);
+  for (const [k, ok] of [['align', alignOk], ['align-precise', preciseOk], ['whisper', whisperOk], ['phones', phonesOk]]) {
+    if (!ok && app.models[k] === 'ready') { delete app.models[k]; store.kv.set('models', app.models); }
+  }
+  const songs = app.library, ready = songs.filter(x => x.fingerprint?.length && x.marks?.length);
+  const missing = songs.filter(x => !(x.fingerprint?.length && x.marks?.length));
+  const item = (ok, text, hint = '', optional = false) => '<li class="' + (ok ? 'yes' : optional ? 'opt' : 'no') + '">' + (ok ? '✓ ' : optional ? '○ ' : '✗ ') + text + (hint && !ok ? '<small>' + hint + '</small>' : '') + '</li>';
+  $('offlineList').innerHTML = [
+    item(shell, 'App guardada en este dispositivo', 'Ábrela una vez con Internet y recárgala.'),
+    item(standalone(), 'Instalada como app', isIOS() ? 'En iPhone: botón Compartir → «Agregar a inicio». Importante: si no la instalas, Safari puede borrar lo guardado tras 7 días sin abrirla.' : 'Menú del navegador → «Instalar app» o «Agregar a la pantalla principal».'),
+    item(persisted, 'Datos protegidos contra limpieza automática', 'Pulsa «Dejar todo listo». Si el navegador no lo concede, instalar la app ayuda.'),
+    item(songs.length && !missing.length, songs.length ? ready.length + ' de ' + songs.length + ' canciones listas para seguir en vivo (huella + tiempos)' : 'Aún no hay canciones guardadas',
+      missing.length ? 'Faltan: ' + missing.slice(0, 3).map(x => '«' + esc(x.title) + '»').join(', ') + (missing.length > 3 ? ' y ' + (missing.length - 3) + ' más' : '') + '. Carga su MP3 y saca los tiempos mientras tengas Internet.' : ''),
+    item(alignOk, 'Modelo para sacar tiempos del audio (76 MB)', 'Se descarga con «Dejar todo listo».'),
+    item(preciseOk, 'Modelo preciso para sacar tiempos (250 MB)', 'Opcional: se descarga la primera vez que lo uses.', true),
+    item(whisperOk, 'Whisper para «Escuchar solo la voz» (40 MB)', 'Opcional: se descarga la primera vez que uses ese modo.', true),
+  ].join('');
+  const all = shell && persisted && alignOk && songs.length && !missing.length;
+  $('prepareOffline').textContent = all ? 'Todo listo ✓' : 'Dejar todo listo sin Internet';
+  $('offlineInfo').textContent = (u ? 'Espacio usado: ' + (u.used / 1048576).toFixed(0) + ' MB' + (u.quota ? ' de ' + (u.quota / 1073741824).toFixed(1) + ' GB disponibles.' : '.') : '');
+}
+/** Descarga el modelo para sacar tiempos sin procesar nada (queda guardado). */
+function downloadModel(kind, onInfo) {
+  return new Promise((resolve, reject) => {
+    const w = new Worker(new URL('../asr-worker.js?mode=' + kind, import.meta.url), { type: 'module', name: kind });
+    w.onerror = e => { w.terminate(); reject(new Error(e.message || 'No se pudo descargar.')); };
+    w.onmessage = ({ data: d }) => {
+      if (d.loading) onInfo('Descargando el modelo · ' + d.loading);
+      else if (d.ready) { w.terminate(); app.models[kind] = 'ready'; store.kv.set('models', app.models); resolve(); }
+      else if (d.fatal) { w.terminate(); reject(new Error(d.fatal)); }
+    };
+  });
+}
+$('prepareOffline').onclick = async () => {
+  const btn = $('prepareOffline'); btn.disabled = true;
+  try {
+    await store.persist();
+    if (!navigator.serviceWorker?.controller) note('offlineInfo', 'Recarga la página una vez con Internet para guardar la app.', 'error');
+    if (!(await modelCached('align'))) {
+      if (!navigator.onLine) throw new Error('Conéctate a Internet para descargar el modelo (76 MB, una sola vez).');
+      acquireWake();
+      await downloadModel('align', m => note('offlineInfo', m + ' · deja la pantalla encendida'));
+      if (!app.mode?.running) releaseWake();
+    }
+    await offlineInfo();
+    if (!standalone()) $('offlineList').querySelector('li:nth-child(2)')?.scrollIntoView({ block: 'nearest' });
+  } catch (e) {
+    note('offlineInfo', navigator.onLine && !/Conéctate/.test(e.message) ? 'Se cortó la descarga (¿se bloqueó la pantalla o falló la red?). Vuelve a pulsar «Dejar todo listo».' : e.message, 'error');
+    if (!app.mode?.running) releaseWake();
+  } finally { btn.disabled = false; }
+};
 let installPrompt = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; $('installBtn').hidden = false; });
 $('installBtn').onclick = async () => { if (!installPrompt) return; const p = installPrompt; installPrompt = null; await p.prompt(); $('installBtn').hidden = true; };
-addEventListener('pagehide', () => { if (app.mode?.running) stopFollowing(); });
+// Si el navegador guarda la página para volver a ella (bfcache), se suelta
+// el micrófono y se retoma al volver.
+addEventListener('pagehide', e => { if (app.mode?.running && e.persisted) { stopFollowing(); resumeFollowing = true; } });
 
 /* ── Arranque ───────────────────────────────────────────────────────── */
 async function init() {
@@ -943,3 +1108,4 @@ async function init() {
   }
 }
 init();
+$('offlineCard').addEventListener('toggle', () => { if ($('offlineCard').open) offlineInfo(); });

@@ -47,9 +47,10 @@ let queue = Promise.resolve();
     } else if (MODE === 'align') {
       const asr = await pipeline('automatic-speech-recognition', ALIGN_MODEL, { device: 'wasm', dtype: 'q8', progress_callback });
       const { transcribeSong } = await import('./js/align.js');
-      model = async (audio, language, id) => ({
+      model = async (audio, language, id, done) => ({
         words: await transcribeSong(async seg => (await asr(seg, { language, task: 'transcribe', return_timestamps: 'word', max_new_tokens: 224 })).chunks, audio,
-          p => { if (id != null) postMessage({ id, progress: p }); }),
+          p => { if (id != null) postMessage({ id, progress: p }); },
+          { done: done || {}, onWindow: (key, chunks) => { if (id != null) postMessage({ id, window: key, chunks }); } }),
       });
     } else {
       const asr = await pipeline('automatic-speech-recognition', WHISPER_MODEL, { device: 'wasm', dtype: 'q8', progress_callback });
@@ -59,7 +60,7 @@ let queue = Promise.resolve();
       // Una petición a la vez; el hilo principal ya descarta si está ocupado.
       queue = queue.then(async () => {
         try {
-          const out = await model(data.audio, data.language, data.id);
+          const out = await model(data.audio, data.language, data.id, data.done);
           postMessage(out.words ? { id: data.id, words: out.words } : { id: data.id, text: String(out.text || '').trim() });
         }
         catch (e) { postMessage({ id: data.id, error: e.message }); }

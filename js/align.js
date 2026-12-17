@@ -351,15 +351,21 @@ export function deloop(chunks) {
  * @param {(seg: Float32Array) => Promise<{text:string, timestamp:number[]}[]>} run
  * @param {Float32Array} audio a 16 kHz
  * @param {(p:number)=>void} [onProgress]
+ * @param {{done?: Object<string, any[]>, onWindow?: (key:string, chunks:any[]) => void}} [resume]
+ *   tramos ya transcritos y aviso de cada tramo nuevo, para continuar tras una interrupción
  */
-export async function transcribeSong(run, audio, onProgress = () => {}) {
+export async function transcribeSong(run, audio, onProgress = () => {}, { done = {}, onWindow } = {}) {
   const SR = 16000, total = audio.length / SR, bad = [];
   const pass = async (from, to, win, step, report) => {
     const out = [];
     for (let off = from; off < to; off += step) {
       const end = Math.min(total, off + win), seg = audio.subarray(Math.floor(off * SR), Math.floor(end * SR));
       if (seg.length < SR / 2) break;
-      const { chunks, looped } = deloop(await run(seg) || []);
+      // Tramos ya hechos (si se interrumpió, p. ej. al suspender el celular) no se repiten.
+      const key = off.toFixed(2) + '/' + win;
+      let raw = done[key];
+      if (!raw) { raw = (await run(seg) || []).map(c => ({ text: c.text, timestamp: c.timestamp })); onWindow?.(key, raw); }
+      const { chunks, looped } = deloop(raw);
       if (looped) bad.push([off, end]);
       const last = end >= Math.min(to, total) - 0.01, pad = (win - step) / 2;
       const lo = off === from ? -Infinity : off + pad, hi = last ? Infinity : off + win - pad;
@@ -382,11 +388,11 @@ export async function transcribeSong(run, audio, onProgress = () => {}) {
   const merged = [];
   for (const z of zones) { const m = merged.at(-1); if (m && z[0] <= m[1]) m[1] = Math.max(m[1], z[1]); else merged.push([...z]); }
   const extra = [], zoneTotal = merged.reduce((a, [f, t]) => a + t - f, 0) || 1;
-  let done = 0;
+  let zoneDone = 0;
   for (const [f, t] of merged) {
-    const got = await pass(Math.max(0, f - 1), t, 12, 9, end => onProgress(0.75 + 0.25 * Math.min(1, (done + end - f) / zoneTotal)));
+    const got = await pass(Math.max(0, f - 1), t, 12, 9, end => onProgress(0.75 + 0.25 * Math.min(1, (zoneDone + end - f) / zoneTotal)));
     extra.push(...got.filter(x => (x.s + x.e) / 2 > f && (x.s + x.e) / 2 < t));
-    done += t - f;
+    zoneDone += t - f;
   }
   onProgress(1);
   const keep = words0.filter(x => !merged.some(([f, t]) => (x.s + x.e) / 2 > f && (x.s + x.e) / 2 < t));

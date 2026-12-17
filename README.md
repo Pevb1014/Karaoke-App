@@ -16,6 +16,23 @@ App web (PWA) que muestra la letra de una canción y la va avanzando sola mientr
 
 Para armar un repertorio: **Repertorio → Agregar MP3…** acepta varios archivos a la vez. Con «Pasar sola a la siguiente canción», al terminar una canción carga la siguiente y sigue escuchando.
 
+## Usar sin Internet
+
+En **Canción y ajustes → Usar sin Internet** hay una lista que revisa qué está guardado en el dispositivo, y el botón **Dejar todo listo sin Internet** completa lo que falte:
+
+1. **App guardada**: basta abrirla una vez con Internet (el service worker guarda todos sus archivos).
+2. **Instalada como app**: Android/computador: menú del navegador → «Instalar app». iPhone: Compartir → «Agregar a inicio». En iPhone es importante: sin instalar, Safari puede borrar lo guardado tras 7 días sin abrir la app.
+3. **Datos protegidos**: pide al navegador no borrar los datos si falta espacio.
+4. **Canciones listas**: cada canción necesita su huella (MP3 cargado) y tiempos. Lo que no esté, se prepara con Internet antes del concierto.
+5. **Modelo para sacar tiempos** (76 MB): se descarga una vez.
+
+Sin Internet funcionan: abrir la app, canciones y repertorios, 🎤 Escuchar instrumentos y voz, el ensayo, sacar tiempos del audio y Whisper (ya descargados). Necesitan Internet: buscar letras en LRCLIB, la voz del navegador y la primera descarga de cada modelo.
+
+## Si el celular se bloquea
+
+- **Escuchando en vivo**: la pantalla se mantiene encendida mientras se escucha. Si aun así se bloquea, el sistema corta el micrófono; al volver, la escucha se reanuda sola en el verso donde iba.
+- **Sacando tiempos**: la pantalla se mantiene encendida durante el proceso; cada tramo de 30 s se guarda en el dispositivo. Si el proceso se congela, la red se corta a mitad de la descarga del modelo o la página se recarga, continúa donde iba en lugar de fallar.
+
 ## Formas de seguir la letra
 
 | Modo | Internet | Reacción | Notas |

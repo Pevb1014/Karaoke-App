@@ -50,6 +50,7 @@ export const audio = {
 export const kv = {
   get: (key, fallback = null) => tx('kv', 'readonly', s => req(s.get(key))).then(v => v ?? fallback),
   set: (key, value) => tx('kv', 'readwrite', s => { s.put(value, key); }),
+  remove: key => tx('kv', 'readwrite', s => { s.delete(key); }),
 };
 
 export async function persist() {

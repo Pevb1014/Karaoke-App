@@ -85,9 +85,11 @@
     <div class="debug"><p class="note">Últimas palabras detectadas</p><p id="heard">—</p><p id="match" class="note">Sin coincidencias todavía.</p></div>
   </details>
 
-  <details class="card"><summary>Sin conexión</summary>
-    <p class="note" id="offlineInfo">Comprobando…</p>
-    <div class="row"><button id="persistBtn">Proteger datos guardados</button><button id="installBtn" hidden>Instalar app</button></div>
+  <details class="card" id="offlineCard"><summary>Usar sin Internet</summary>
+    <ul class="checks" id="offlineList"><li>Comprobando…</li></ul>
+    <div class="row"><button id="prepareOffline" class="primary">Dejar todo listo sin Internet</button><button id="installBtn" hidden>Instalar app</button></div>
+    <p class="note" id="offlineInfo"></p>
+    <p class="note">Sin Internet funcionan: abrir la app, tus canciones y repertorios, 🎤 Escuchar instrumentos y voz, el ensayo con audio, sacar tiempos del audio y Whisper (si ya se descargaron). Necesitan Internet: buscar letras en LRCLIB, la voz del navegador y la primera descarga de cada modelo.</p>
   </details>
 </aside>
 

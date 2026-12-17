@@ -26,7 +26,7 @@ export class MicCapture {
       if (ctx.audioWorklet) {
         await ctx.audioWorklet.addModule(new URL('./capture-worklet.js', import.meta.url));
         const node = this.node = new AudioWorkletNode(ctx, 'capture-16k', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit' });
-        node.port.onmessage = e => { if (this.running) this.onblock?.(e.data); };
+        node.port.onmessage = e => { if (this.running) { this.lastBlock = performance.now(); this.onblock?.(e.data); } };
         src.connect(node); node.connect(mute);
       } else this.legacy(ctx, src, mute);
     } catch (e) {
@@ -48,11 +48,24 @@ export class MicCapture {
         const i = Math.floor(phase), span = Math.max(1, Math.floor(ratio));
         let s = 0; for (let k = 0; k < span && i + k < x.length; k++) s += x[i + k];
         out[n++] = s / span;
-        if (n === out.length) { if (this.running) this.onblock?.(out.slice(0)); n = 0; }
+        if (n === out.length) { if (this.running) { this.lastBlock = performance.now(); this.onblock?.(out.slice(0)); } n = 0; }
       }
       phase -= x.length;
     };
     src.connect(node); node.connect(mute);
+  }
+
+  /** ¿Sigue llegando audio? (al suspender el celular el sistema puede pausarlo o cortarlo) */
+  get healthy() {
+    const track = this.stream?.getAudioTracks()[0];
+    return this.running && this.ctx?.state === 'running' && track?.readyState === 'live' && performance.now() - (this.lastBlock || 0) < 1500;
+  }
+  /** Intenta reanudar tras volver de la suspensión. Devuelve si lo logró. */
+  async revive() {
+    if (!this.running || !this.ctx) return false;
+    try { await this.ctx.resume(); } catch { return false; }
+    await new Promise(r => setTimeout(r, 700));
+    return this.healthy;
   }
 
   stop() {
