@@ -117,3 +117,22 @@ test('VerseCursor: avanza ya, filtra saltos y bordes', () => {
   assert.equal(c.update({ seconds: 13, confidence: 0.9 }), 3);
   assert.equal(c.update({ seconds: 1, confidence: 0.2 }), null); // baja confianza
 });
+
+// La banda cambia de velocidad dentro de la canción (no a tempo constante).
+test('tempo variable: frena, acelera y vuelve (cambios bruscos)', async () => {
+  const map = [{ from: 0, to: 14, rate: 0.8 }, { from: 14, to: 30, rate: 1.2 }, { from: 30, to: 44, rate: 0.9 }, { from: 44, to: 56, rate: 1.15 }];
+  const { rows } = await run({ map });
+  const s = summary(rows), w = display(rows);
+  console.log('  tempo variable brusco:', s, 'verso equivocado', w.toFixed(2), 's');
+  assert.ok(s.acc > 0.85);
+  assert.ok(w < 1);
+});
+test('tempo variable: acelera y frena poco a poco (cada 2 s)', async () => {
+  const map = []; let t = 0, k = 0;
+  while (t < 56) { const rate = 1 + 0.2 * Math.sin(k++ / 3); const to = Math.min(56, t + 2); map.push({ from: t, to, rate }); t = to; }
+  const { rows } = await run({ map });
+  const s = summary(rows), w = display(rows);
+  console.log('  tempo variable gradual (0,8×–1,2×):', s, 'verso equivocado', w.toFixed(2), 's');
+  assert.ok(s.acc > 0.85);
+  assert.ok(w < 1);
+});

@@ -36,8 +36,9 @@
   <details open class="card"><summary>Audio de la canción (MP3)</summary>
     <p class="note">Carga la grabación de la misma versión que van a tocar. Se crea una huella musical (unos KB) para seguir a la banda sin Internet. Si la app encuentra la letra con tiempos en LRCLIB, la sincroniza sola.</p>
     <div class="field"><label for="audioFile">Archivo de audio (MP3, M4A, WAV…)</label><input type="file" id="audioFile" accept="audio/*,.mp3,.m4a,.wav,.ogg,.flac"></div>
-    <label class="check"><input type="checkbox" id="keepAudio" checked> Guardar el audio en el dispositivo (modo pista y marcar tiempos)</label>
+    <label class="check"><input type="checkbox" id="keepAudio" checked> Guardar el audio en el dispositivo (para revisar los tiempos y ensayar)</label>
     <p class="note" id="audioStatus" aria-live="polite"></p>
+    <p class="note" id="playerNote" hidden>Este reproductor es solo para revisar los tiempos: la letra sigue al audio que suena aquí. Para el uso en vivo pulsa <b>🎤 Escuchar</b>: la app no reproduce nada y sigue lo que capta el micrófono.</p>
     <audio id="player" controls preload="metadata" hidden></audio>
     <div class="field"><p class="note"><b>¿No tienes el archivo?</b> Grábala con el micrófono: ponla en otro aparato (YouTube, Spotify, radio) o grábala en el ensayo con la banda. Mientras graba puedes marcar cada verso con «Marcar verso» o la tecla M.</p>
       <div class="row"><button id="recordRef">Grabar con el micrófono</button></div></div>
@@ -58,11 +59,11 @@
   <details open class="card"><summary>Seguimiento</summary>
     <div class="field"><label for="engine">Cómo seguir la letra</label>
       <select id="engine">
-        <option value="music">Música en vivo (sin Internet)</option>
-        <option value="track">Pista: reproducir el MP3</option>
-        <option value="voice">Voz: navegador (con Internet)</option>
-        <option value="whisper">Voz: Whisper local (~40 MB)</option>
-        <option value="phones">Voz: fonético (~320 MB)</option>
+        <option value="music">🎤 Escuchar instrumentos y voz (sin Internet)</option>
+        <option value="voice">🎤 Escuchar solo la voz · navegador (con Internet)</option>
+        <option value="whisper">🎤 Escuchar solo la voz · Whisper (~40 MB)</option>
+        <option value="phones">🎤 Escuchar solo la voz · fonético (~320 MB)</option>
+        <option value="track">▶ Ensayo: reproducir el audio (sin micrófono)</option>
       </select></div>
     <p class="note" id="engineInfo"></p>
     <div class="field" data-for="music"><label for="key">Tono de la banda</label>
@@ -107,13 +108,13 @@
   <div id="message" class="message" role="status" hidden></div>
   <div class="toolbar">
     <button id="prev" aria-label="Verso anterior">←</button>
-    <button id="follow" class="primary">Seguir</button>
+    <button id="follow" class="primary">🎤 Escuchar</button>
     <button id="next" aria-label="Verso siguiente">→</button>
     <button id="viewBtn" aria-pressed="false">Letra completa</button>
     <button id="fullBtn">Pantalla completa</button>
     <label class="size">Texto <input type="range" id="font" min="20" max="110"></label>
   </div>
-  <div class="foot"><span id="count"></span><div class="progress"><span id="bar"></span></div><span id="modeBadge"></span></div>
+  <div class="foot"><span id="count"></span><div class="progress"><span id="bar"></span></div><span class="meter" id="micMeter" hidden title="Nivel del micrófono"><i id="micLevel"></i></span><span id="modeBadge"></span></div>
 </section>
 </main>
 

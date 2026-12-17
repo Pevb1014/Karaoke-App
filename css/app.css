@@ -140,3 +140,7 @@ body.panel-closed aside { display: none; }
   .toolbar .size { min-width: 0; margin: 0; flex-direction: column; }
 }
 @media (prefers-reduced-motion: reduce) { .sequence { will-change: auto; } }
+
+/* Nivel del micrófono: confirma que la app está escuchando */
+.meter { width: 46px; height: 8px; border-radius: 4px; background: #333646; overflow: hidden; flex: none; }
+.meter i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .1s linear; }

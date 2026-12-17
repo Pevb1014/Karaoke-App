@@ -39,9 +39,12 @@ const app = {
   stopped() { updateFollowButton(); releaseWake(); },
   heard: text => heard(text),
   heardPhones: text => heardPhones(text),
+  level(rms) { meterValue = Math.max(meterValue * 0.7, Math.min(1, Math.sqrt(rms) * 4)); if (!meterFrame) meterFrame = requestAnimationFrame(() => { meterFrame = 0; $('micLevel').style.width = Math.round(meterValue * 100) + '%'; }); },
   modelReady(kind) { app.models[kind] = 'ready'; store.kv.set('models', app.models); updateFollowButton(); offlineInfo(); say('Modelo listo. Funciona sin Internet desde ahora.'); },
   getAudio: id => store.audio.get(id).catch(() => null),
 };
+
+let meterValue = 0, meterFrame = 0;
 
 /* ── Mensajes y estado ──────────────────────────────────────────────── */
 let lastStatus = '';
@@ -239,7 +242,7 @@ $('audioFile').onchange = async () => {
     await saveSong(song, { quiet: true });
     await loadSong(song, { index: 0 });
     const ready = app.hasMarks();
-    note('audioStatus', 'Huella lista (' + fmt(song.duration) + '). ' + lrcNote + (ready ? ' Ya puedes pulsar Seguir.' : ''), ready ? 'ok' : '');
+    note('audioStatus', 'Huella lista (' + fmt(song.duration) + '). ' + lrcNote + (ready ? ' Ya puedes pulsar 🎤 Escuchar.' : ''), ready ? 'ok' : '');
     if (!ready && app.lines.length) $('marksCard').open = true;
   } catch (e) { note('audioStatus', e.message, 'error'); }
   finally { $('audioFile').disabled = false; }
@@ -327,7 +330,7 @@ async function finishRecording() {
     if (app.settings.keepAudio) { try { await store.audio.put(song.id, wavBlob(samples)); song.hasAudio = true; store.persist(); } catch { song.hasAudio = false; } }
     await saveSong(song, { quiet: true }); await loadSong(song);
     const ready = app.hasMarks();
-    note('audioStatus', 'Grabación lista (' + fmt(duration) + ').' + (ready ? ' Ya puedes pulsar Seguir.' : ' Faltan tiempos: reproduce la grabación y marca los versos.'), ready ? 'ok' : '');
+    note('audioStatus', 'Grabación lista (' + fmt(duration) + ').' + (ready ? ' Ya puedes pulsar 🎤 Escuchar.' : ' Faltan tiempos: reproduce la grabación y marca los versos.'), ready ? 'ok' : '');
     if (!ready) $('marksCard').open = true;
   } catch (e) { note('audioStatus', e.message, 'error'); showMarks(); }
 }
@@ -341,6 +344,7 @@ async function loadPlayer() {
   const blob = app.song?.hasAudio ? await app.getAudio(app.song.id) : null;
   if (blob) { playerUrl = URL.createObjectURL(blob); player.src = playerUrl; player.hidden = false; }
   else { player.removeAttribute('src'); player.hidden = true; }
+  $('playerNote').hidden = player.hidden;
   showMarks();
 }
 function showMarks() {
@@ -387,6 +391,8 @@ $('lrcApply').onclick = async () => {
   await saveSong(song, { quiet: true }); await loadSong(song);
 };
 // Al reproducir el audio del panel (sin seguimiento activo), la letra lo acompaña: sirve para revisar los tiempos.
+player.onplay = () => { if (!app.mode?.running) say('Revisando los tiempos con el audio del panel. Esto no usa el micrófono: para el uso en vivo pulsa 🎤 Escuchar.'); };
+player.onpause = () => { if (!app.mode?.running) say(''); };
 player.ontimeupdate = () => {
   if (app.mode?.running || !app.hasMarks()) return;
   const m = app.song.marks, t = player.currentTime + app.settings.lead;
@@ -401,8 +407,8 @@ const modes = {
   whisper: new LocalVoiceMode(app, 'whisper'), phones: new LocalVoiceMode(app, 'phones'),
 };
 const ENGINE_INFO = {
-  music: 'Escucha a la banda con el micrófono y la compara con la huella del MP3. Sin Internet, responde en ~0,3 s, tolera cambios de tempo y de tono, pausas, repeticiones y saltos.',
-  track: 'Reproduce el MP3 guardado y la letra va exacta, sin micrófono. Sin audio guardado, avanza con los tiempos (ensayo).',
+  music: 'No reproduce nada: escucha con el micrófono lo que suena (instrumentos y voz) y lo compara con la huella del audio de referencia. Sigue a la banda aunque acelere o frene, pare, repita una parte o toque en otro tono. Responde en ~0,3 s, sin Internet.',
+  track: 'Solo para ensayar: reproduce el audio guardado y la letra va con él. No usa el micrófono. Para tocar en vivo elige «Escuchar instrumentos y voz».',
   voice: 'Reconoce la voz con el servicio del navegador (Chrome lo envía a Internet). Funciona mejor sin música fuerte.',
   whisper: 'Reconocimiento de voz en este dispositivo. Descarga única (~40 MB); luego funciona sin Internet. Tarda 1–2 s en reaccionar.',
   phones: 'Experimental: reconoce sonidos del español. Descarga única grande (~320 MB). Mejor en computador.',
@@ -411,13 +417,16 @@ function engineInfo() {
   const e = app.settings.engine;
   $('engineInfo').textContent = ENGINE_INFO[e];
   document.querySelectorAll('[data-for]').forEach(el => { el.hidden = !el.dataset.for.split(' ').includes(e); });
-  $('modeBadge').textContent = ($('engine').selectedOptions[0]?.textContent || '').replace(/\s*\(.*$/, '');
+  $('modeBadge').textContent = { music: 'Micrófono: música', voice: 'Micrófono: voz', whisper: 'Micrófono: voz', phones: 'Micrófono: voz', track: 'Ensayo con audio' }[e];
 }
 function updateFollowButton() {
   const btn = $('follow'), mode = modes[app.settings.engine];
   const running = app.mode?.running;
   btn.classList.toggle('active', !!running); btn.classList.toggle('primary', !running);
-  btn.textContent = running ? 'Detener' : (app.settings.engine === 'whisper' || app.settings.engine === 'phones') && !mode.ready ? 'Preparar y seguir' : app.settings.engine === 'track' ? 'Reproducir' : 'Seguir';
+  const e = app.settings.engine;
+  btn.textContent = running ? 'Detener' : (e === 'whisper' || e === 'phones') && !mode.ready ? '🎤 Preparar y escuchar' : e === 'track' ? '▶ Ensayo' : '🎤 Escuchar';
+  $('micMeter').hidden = !running || e === 'track' || e === 'voice';
+  if (!running) $('micLevel').style.width = '0';
 }
 async function startFollowing() {
   const mode = modes[app.settings.engine];
@@ -448,7 +457,7 @@ const FAIL = {
   'audio-capture': 'No se pudo usar el micrófono. Revisa el permiso y cierra otras apps que lo usen.',
   network: 'Sin conexión para el reconocimiento del navegador. Usa Música en vivo o Whisper local.',
   'language-not-supported': 'El idioma elegido no está disponible para la voz.',
-  ended: 'La escucha de voz se cortó varias veces. Pulsa Seguir de nuevo.',
+  ended: 'La escucha de voz se cortó varias veces. Pulsa 🎤 Escuchar de nuevo.',
 };
 function fail(code, detail = '') {
   app.mode?.stop(); app.mode = null; releaseWake(); updateFollowButton();
@@ -756,7 +765,7 @@ async function offlineInfo() {
   const sw = !!navigator.serviceWorker?.controller, u = await store.usage();
   const m = k => app.models[k] === 'ready' ? 'listo' : 'sin descargar';
   $('offlineInfo').textContent = (sw ? 'La app está guardada y abre sin Internet. ' : 'La app aún no está guardada para usar sin Internet (ábrela una vez por HTTPS). ') +
-    'Música en vivo y Pista: siempre sin Internet. Whisper: ' + m('whisper') + '. Fonético: ' + m('phones') + '. Voz del navegador y búsqueda de letras: necesitan Internet.' +
+    'Escuchar instrumentos y voz, y el ensayo con audio: siempre sin Internet. Whisper: ' + m('whisper') + '. Fonético: ' + m('phones') + '. Voz del navegador y búsqueda de letras: necesitan Internet.' +
     (u ? ' Espacio usado: ' + (u.used / 1048576).toFixed(1) + ' MB.' : '');
 }
 $('persistBtn').onclick = async () => { const ok = await store.persist(); say(ok ? 'El navegador no borrará los datos guardados por falta de espacio.' : 'El navegador no concedió la protección; los datos siguen guardados, pero podría limpiarlos si falta espacio. Instalar la app ayuda.', !ok); };
@@ -774,6 +783,7 @@ async function init() {
       store.kv.get('settings', null), store.songs.all(), store.kv.get('reps', null), store.kv.get('session', null), store.kv.get('models', {}),
     ]);
     app.settings = { ...DEFAULT_SETTINGS, ...(legacy?.settings || {}), ...(settings || {}) };
+    if (!app.settings.v2) { if (app.settings.engine === 'track') app.settings.engine = 'music'; app.settings.v2 = true; saveSettings(); }
     app.library = library; app.models = models || {};
     app.reps = reps?.sets?.length ? reps : { active: 'r1', sets: [{ id: 'r1', name: 'Mi repertorio', songIds: [] }] };
     if (!reps) await saveReps();

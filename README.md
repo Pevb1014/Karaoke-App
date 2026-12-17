@@ -12,7 +12,7 @@ App web (PWA) que muestra la letra de una canción y la va avanzando sola mientr
    - ¿No tienes el archivo? **Grabar con el micrófono**: pon la canción en otro aparato (YouTube, Spotify, radio) o grábala en el ensayo; mientras graba puedes marcar cada verso con la tecla M.
 2. **Buscar letra** muestra las versiones encontradas en LRCLIB (con su duración y primer verso) para elegir la correcta.
 3. Si LRCLIB no tiene la canción: escribe la letra (un verso por línea) y, en **Tiempos de los versos**, reproduce el audio y pulsa **Marcar** (o la tecla M) al comenzar cada verso.
-4. Pulsa **Seguir**.
+4. Pulsa **🎤 Escuchar**. La app no reproduce nada: sigue lo que capta el micrófono (la banda, quien canta o ambos). La barrita junto al número de verso muestra el nivel del micrófono.
 
 Para armar un repertorio: **Repertorio → Agregar MP3…** acepta varios archivos a la vez. Con «Pasar sola a la siguiente canción», al terminar una canción carga la siguiente y sigue escuchando.
 
@@ -20,8 +20,8 @@ Para armar un repertorio: **Repertorio → Agregar MP3…** acepta varios archiv
 
 | Modo | Internet | Reacción | Notas |
 |---|---|---|---|
-| **Música en vivo** (recomendado) | No | ~0,3 s | Compara la armonía del micrófono con la huella del MP3. Tolera tempo ±15 %, otro tono, pausas, repeticiones y saltos. |
-| **Pista** | No | Inmediata | Reproduce el MP3 guardado y la letra va exacta. Sin audio, avanza con los tiempos (ensayo). |
+| **🎤 Escuchar instrumentos y voz** (recomendado) | No | ~0,3 s | Compara la armonía que capta el micrófono con la huella del audio de referencia. Sigue a la banda aunque acelere o frene dentro de la canción (probado de 0,8× a 1,2×), toque en otro tono, pare, repita o salte partes. |
+| ▶ Ensayo con audio | No | Inmediata | No usa el micrófono: reproduce el audio guardado y la letra va con él. Solo para ensayar. |
 | Voz · navegador | Sí | ~0,5–1 s | Web Speech API (Chrome envía el audio a Google). Mejor sin música fuerte. |
 | Voz · Whisper local | Solo la 1.ª vez (~40 MB) | 1–2 s | Corre en el dispositivo. |
 | Voz · fonético | Solo la 1.ª vez (~320 MB) | 1–2 s | Experimental, mejor en computador. |
@@ -46,7 +46,7 @@ Costo: ~0,5 ms por cuadro en un computador.
 Canto-voz.html        página (solo estructura)
 css/app.css           estilos
 js/app.js             interfaz: canciones, repertorios, ajustes
-js/modes.js           modos de seguimiento (música, pista, voz)
+js/modes.js           modos de seguimiento (micrófono: música o voz; ensayo con audio)
 js/music-engine.js    huella musical y seguidor (sin dependencias)
 js/capture.js         micrófono a 16 kHz con AudioWorklet
 js/capture-worklet.js procesador de audio (filtro + remuestreo)

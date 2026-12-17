@@ -48,6 +48,8 @@ export class MusicMode {
   }
   block(b) {
     this.ring.copyWithin(0, HOP); this.ring.set(b, N - HOP);
+    let e = 0; for (let i = 0; i < b.length; i++) e += b[i] * b[i];
+    this.app.level?.(Math.sqrt(e / b.length));
     if (!this.follower) return;
     const est = this.follower.push(this.sm.push(this.fx.compute(this.ring)));
     const v = this.cursor.update(est);
@@ -220,6 +222,8 @@ export class LocalVoiceMode {
   }
   block(b) {
     const ring = this.ring;
+    let e = 0; for (let i = 0; i < b.length; i++) e += b[i] * b[i];
+    this.app.level?.(Math.sqrt(e / b.length));
     ring.copyWithin(0, b.length); ring.set(b, ring.length - b.length);
     this.filled = Math.min(ring.length, this.filled + b.length); this.since += b.length;
     // Una consulta por segundo con los últimos 3,5 s de audio.
