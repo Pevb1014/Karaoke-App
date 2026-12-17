@@ -60,6 +60,12 @@ export class MusicMode {
     }
     this.checkEnd(est);
     const t = clock();
+    // ¿Duda? (buscando, o poca certeza): la pantalla muestra más versos.
+    // Se activa al instante y se quita tras 1,5 s de seguridad.
+    const doubt = !est.silent && (!est.locked || est.confidence < 0.6);
+    if (doubt) { this.sureSince = 0; this.app.unsure?.(true); }
+    else if (!this.sureSince) this.sureSince = t;
+    else if (t - this.sureSince > 1500) this.app.unsure?.(false);
     if (t - this.lastSay > 400) {
       this.lastSay = t;
       const shift = est.shift ? ' · tono ' + (est.shift > 6 ? est.shift - 12 : '+' + est.shift) : '';
@@ -187,7 +193,7 @@ export class LocalVoiceMode {
   why() { return ''; }
   prepare() {
     if (workers[this.kind]) return workers[this.kind].promise;
-    const w = { worker: new Worker(new URL('../asr-worker.js?mode=' + this.kind, import.meta.url), { type: 'module' }), ready: false };
+    const w = { worker: new Worker(new URL('../asr-worker.js?mode=' + this.kind, import.meta.url), { type: 'module', name: this.kind }), ready: false };
     workers[this.kind] = w;
     w.promise = new Promise((resolve, reject) => {
       w.worker.onerror = e => { delete workers[this.kind]; w.worker.terminate(); reject(new Error(e.message || 'No se pudo iniciar el modelo local.')); };

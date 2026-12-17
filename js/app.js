@@ -10,6 +10,7 @@ import { spanishPhones } from './phones.js';
 import { MicCapture } from './capture.js';
 import { MusicMode, TrackMode, BrowserVoiceMode, LocalVoiceMode, matchText, matchPhones } from './modes.js';
 import { migrateLegacy } from './migrate.js';
+import { alignLyrics } from './align.js';
 
 const $ = id => document.getElementById(id);
 const uid = () => Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 9);
@@ -32,6 +33,8 @@ const app = {
 
   // Llamadas desde los modos de seguimiento
   follow(i) { setIndex(i); },
+  /** Si el seguimiento duda, se ven más versos próximos para no quedarse sin letra. */
+  unsure(on) { if (seq.classList.contains('unsure') !== on) seq.classList.toggle('unsure', on); },
   progress(p) { setProgress(p); },
   say, status,
   songEnded,
@@ -59,7 +62,7 @@ function say(msg, warn = false) {
 function note(id, msg, kind = '') { const el = $(id); el.textContent = msg; el.className = 'note' + (kind ? ' ' + kind : ''); }
 
 /* ── Letra en pantalla ──────────────────────────────────────────────── */
-const seq = $('seq'), slots = [0, 1, 2, 3, 4].map(i => $('l' + i));
+const seq = $('seq'), slots = [0, 1, 2, 3, 4, 5, 6].map(i => $('l' + i));
 let progressValue = 0, progressFrame = 0;
 
 function nextSongTitle() {
@@ -127,6 +130,7 @@ function setLines(lyrics) {
   app.phoneRefs = app.lines.map(spanishPhones);
 }
 async function loadSong(song, { index = 0 } = {}) {
+  if (app.song?.id !== song.id) { $('autoReport').hidden = true; note('autoStatus', AUTO_INFO); aligning?.cancel(); }
   app.song = song;
   setLines(song.lyrics);
   app.index = Math.max(0, Math.min(app.lines.length - 1, index));
@@ -190,6 +194,7 @@ async function decode16k(file) {
 async function importAudio(file, song, report) {
   report('Leyendo ' + file.name + '…');
   const [{ samples, duration }, tags] = await Promise.all([decode16k(file), readTags(file)]);
+  lastSamples = { id: song.id, samples, duration };
   const frames = await analyze(samples, { onProgress: p => report('Analizando la música · ' + Math.round(p * 100) + '%') });
   if (frames.filter(Boolean).length < 30) throw new Error('El audio casi no tiene contenido musical.');
   song.fingerprint = pack(frames); song.duration = duration; song.audioName = file.name.slice(0, 200);
@@ -243,7 +248,7 @@ $('audioFile').onchange = async () => {
     await loadSong(song, { index: 0 });
     const ready = app.hasMarks();
     note('audioStatus', 'Huella lista (' + fmt(song.duration) + '). ' + lrcNote + (ready ? ' Ya puedes pulsar 🎤 Escuchar.' : ''), ready ? 'ok' : '');
-    if (!ready && app.lines.length) $('marksCard').open = true;
+    afterNewAudio(ready);
   } catch (e) { note('audioStatus', e.message, 'error'); }
   finally { $('audioFile').disabled = false; }
 };
@@ -329,9 +334,10 @@ async function finishRecording() {
     song.marks = d.length === app.lines.length && d.length ? d.slice() : (song.marks && song.marks.at(-1) <= duration ? song.marks : null);
     if (app.settings.keepAudio) { try { await store.audio.put(song.id, wavBlob(samples)); song.hasAudio = true; store.persist(); } catch { song.hasAudio = false; } }
     await saveSong(song, { quiet: true }); await loadSong(song);
+    lastSamples = { id: song.id, samples, duration };
     const ready = app.hasMarks();
-    note('audioStatus', 'Grabación lista (' + fmt(duration) + ').' + (ready ? ' Ya puedes pulsar 🎤 Escuchar.' : ' Faltan tiempos: reproduce la grabación y marca los versos.'), ready ? 'ok' : '');
-    if (!ready) $('marksCard').open = true;
+    note('audioStatus', 'Grabación lista (' + fmt(duration) + ').' + (ready ? ' Ya puedes pulsar 🎤 Escuchar.' : ' Faltan tiempos de los versos.'), ready ? 'ok' : '');
+    afterNewAudio(ready);
   } catch (e) { note('audioStatus', e.message, 'error'); showMarks(); }
 }
 
@@ -390,6 +396,136 @@ $('lrcApply').onclick = async () => {
   const song = { ...app.song, lyrics: theirs.join('\n'), marks: timed.map(x => x.time) };
   await saveSong(song, { quiet: true }); await loadSong(song);
 };
+/* ── Sacar tiempos del audio (alineación forzada con Whisper) ─────────── */
+let lastSamples = null, aligning = null;
+const AUTO_INFO = $('autoStatus').textContent;
+/** Audio de la canción a 16 kHz: el recién cargado, el guardado o ninguno. */
+async function songSamples(song) {
+  if (lastSamples?.id === song.id) return lastSamples;
+  const blob = song.hasAudio ? await app.getAudio(song.id) : null;
+  if (!blob) return null;
+  const d = await decode16k(blob);
+  lastSamples = { id: song.id, ...d };
+  return lastSamples;
+}
+/** Transcribe con tiempos por palabra en un worker que se cierra al terminar. */
+function transcribe(samples, onInfo, kind = 'align') {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL('../asr-worker.js?mode=' + kind, import.meta.url), { type: 'module', name: kind });
+    const done = f => x => { worker.terminate(); aligning = null; f(x); };
+    const ok = done(resolve), bad = done(reject);
+    aligning = { cancel: () => bad(new Error('Cancelado.')) };
+    worker.onerror = e => bad(new Error(e.message || 'No se pudo iniciar el reconocimiento.'));
+    worker.onmessage = ({ data: d }) => {
+      if (d.fatal) bad(new Error(navigator.onLine ? d.fatal : 'Sin Internet y el modelo aún no está descargado.'));
+      else if (d.loading) onInfo('Preparando el modelo · ' + d.loading);
+      else if (d.ready) {
+        if (app.models[kind] !== 'ready') { app.models[kind] = 'ready'; store.kv.set('models', app.models); offlineInfo(); }
+        onInfo('Escuchando la canción…');
+        const copy = samples.slice();
+        worker.postMessage({ id: 1, audio: copy, language: (app.settings.lang || 'es').slice(0, 2) }, [copy.buffer]);
+      } else if (d.progress != null) onInfo('Escuchando la canción · ' + Math.round(d.progress * 100) + '%');
+      else if (d.id === 1) d.error ? bad(new Error(d.error)) : ok(d.words);
+    };
+  });
+}
+/** Tras cargar o grabar audio: si faltan tiempos, sacarlos (si el modelo ya está). */
+function afterNewAudio(ready) {
+  if (ready) return;
+  $('marksCard').open = true;
+  if (app.models.align === 'ready' || app.models['align-precise'] === 'ready') autoMarks({ auto: true });
+  else note('autoStatus', 'Faltan los tiempos de los versos: pulsa «✨ Sacar tiempos del audio» (la primera vez descarga 76 MB; luego funciona sin Internet).');
+}
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const pct = x => Math.round(x * 100) + '%';
+async function autoMarks({ auto = false, upgrade = false, redraft = false } = {}) {
+  const precise = upgrade || app.models['align-precise'] === 'ready';
+  if (aligning) { aligning.cancel(); return; }
+  if (recording) return;
+  stopFollowing(); player.pause();
+  const btn = $('autoMarks'), report = $('autoReport');
+  const ed = readEditor(), song = { ...app.song, ...ed };
+  if (song.title === 'Sin título') song.title = app.song.title || '';
+  const lines = redraft ? [] : canonical(ed.lyrics).split('\n').filter(Boolean);
+  if (!auto && !upgrade && app.hasMarks() && sameLines(lines, app.lines) && !confirm('Esta canción ya tiene tiempos. ¿Sacarlos de nuevo desde el audio? (Verás qué cambia y podrás revisar la letra.)')) return;
+  report.hidden = true; report.replaceChildren();
+  let input;
+  try { input = await songSamples(song); } catch (e) { note('autoStatus', e.message, 'error'); return; }
+  if (!input) {
+    note('autoStatus', 'El audio de esta canción no quedó guardado. Elige el MP3 otra vez (activa «guardar el audio» para no repetirlo).', 'error');
+    $('audioFile').closest('details').open = true; return;
+  }
+  btn.textContent = 'Cancelar'; btn.classList.remove('primary');
+  const t0 = performance.now();
+  try {
+    const chunks = await transcribe(input.samples, m => note('autoStatus', m), precise ? 'align-precise' : 'align');
+    const r = alignLyrics(lines, chunks, { duration: input.duration });
+    showAlignReport(r, song, lines, ((performance.now() - t0) / 1000), precise);
+  } catch (e) { note('autoStatus', e.message === 'Cancelado.' ? 'Cancelado.' : 'No se pudieron sacar los tiempos: ' + e.message, e.message === 'Cancelado.' ? '' : 'error'); }
+  finally { btn.textContent = '✨ Sacar tiempos del audio'; btn.classList.add('primary'); }
+}
+$('autoMarks').onclick = () => autoMarks();
+
+async function applyAligned(song, lyrics, marks, msg) {
+  const next = { ...song, lyrics: lyrics.join('\n'), marks: marks.slice() };
+  await saveSong(next, { quiet: true }); await loadSong(next, { index: app.index });
+  note('marksStatus', msg, 'ok'); updateFollowButton();
+}
+function showAlignReport(r, song, lines, secs, precise) {
+  const report = $('autoReport'), parts = [], actions = [];
+  const btn = (label, fn, primary) => { const b = document.createElement('button'); b.textContent = label; if (primary) b.className = 'primary'; b.onclick = fn; actions.push(b); };
+  const took = ' (' + Math.round(secs) + ' s)';
+  // El modelo preciso entiende bastante mejor voces con mucha música.
+  const offerPrecise = (redraft = false) => {
+    if (precise) return;
+    parts.push('<p>El modelo preciso entiende mejor las voces difíciles (pesa 250 MB y tarda el doble; se descarga una vez).</p>');
+    btn('Mejorar con el modelo preciso', () => { report.hidden = true; autoMarks({ upgrade: true, redraft }); });
+  };
+  if (r.verdict === 'novoice') {
+    note('autoStatus', 'No se entendió voz cantada en el audio' + took + '. ¿Es instrumental o la voz está muy baja? Marca los tiempos a mano.', 'error');
+    offerPrecise();
+  } else if (!lines.length) {
+    // Sin letra: borrador con lo que se entendió, ya con tiempos.
+    applyAligned(song, r.draft.lines, r.draft.marks, 'Tiempos sacados del audio.');
+    note('autoStatus', 'No había letra: se escribió un borrador con lo que se entendió' + took + '.', 'ok');
+    parts.push('<p class="warn">Revisa y corrige la letra en «Canción»: el reconocimiento confunde palabras. Si no cambias el número de versos, los tiempos se conservan; si lo cambias, pulsa de nuevo «Sacar tiempos del audio».</p>');
+    offerPrecise(true);
+  } else if (r.verdict === 'mismatch') {
+    note('autoStatus', 'La letra no parece ser de esta canción' + took + '.', 'error');
+    parts.push('<p class="bad">Solo coincidió el ' + pct(r.coverage) + ' de las palabras. No se cambió nada.</p>');
+    if (r.draft?.lines.length) {
+      parts.push('<p>Se entendió:</p><ul>' + r.draft.lines.slice(0, 4).map(l => '<li>' + esc(l) + '</li>').join('') + (r.draft.lines.length > 4 ? '<li>…</li>' : '') + '</ul>');
+      btn('Usar esto como letra', () => { if (confirm('¿Reemplazar tu letra por lo que se entendió del audio?')) { applyAligned(song, r.draft.lines, r.draft.marks, 'Letra y tiempos sacados del audio.'); report.hidden = true; } });
+    }
+    offerPrecise();
+  } else {
+    const ok = r.lines.filter(x => x.state === 'ok').length, weak = r.lines.filter(x => x.state === 'weak').length, none = r.lines.length - ok - weak;
+    const had = app.hasMarks() && sameLines(lines, app.lines) ? app.song.marks : null;
+    let diff = '';
+    if (had) { const d = had.map((t, i) => Math.abs(t - r.marks[i])).sort((a, b) => a - b); diff = ' Con los tiempos que tenías, la diferencia típica es ' + d[d.length >> 1].toFixed(1).replace('.', ',') + ' s.'; }
+    note('autoStatus', 'Tiempos sacados del audio' + took + '.' + diff, 'ok');
+    parts.push('<p><span class="good">' + ok + ' versos ubicados con claridad</span>' + (weak ? ', <span class="warn">' + weak + ' con dudas</span>' : '') + (none ? ', <span class="bad">' + none + ' no se oyeron</span> (tiempo estimado)' : '') + '. La letra coincide en un ' + pct(r.coverage) + '.</p>');
+    const listed = (state, title) => {
+      const xs = r.lines.map((x, i) => x.state === state ? i : -1).filter(i => i >= 0);
+      if (xs.length) parts.push('<p>' + title + '</p><ul>' + xs.slice(0, 6).map(i => '<li>' + (i + 1) + '. ' + esc(lines[i]) + ' · ' + fmt(r.marks[i]) + '</li>').join('') + (xs.length > 6 ? '<li>y ' + (xs.length - 6) + ' más</li>' : '') + '</ul>');
+    };
+    listed('none', 'No se oyeron (¿no se cantan en esta versión, o están escritos distinto?):');
+    listed('weak', 'Con dudas (revisa la palabra o el tiempo):');
+    if (r.coverage < 0.5) parts.push('<p class="warn">Coincide poco: puede que la letra sea de otra versión o tenga errores.</p>');
+    if (r.verdict !== 'ok') offerPrecise();
+    if (r.repeats.length) {
+      const n = r.repeats.reduce((a, x) => a + x.items.length, 0);
+      parts.push('<p class="warn">Se cantan ' + n + ' versos que no están escritos (repeticiones), por ejemplo:</p><ul>' + r.repeats.flatMap(x => x.items).slice(0, 4).map(it => '<li>' + esc(lines[it.line]) + ' · ' + fmt(it.start) + '</li>').join('') + '</ul><p>Si los agregas, la letra en pantalla seguirá también esas repeticiones.</p>');
+      btn('Agregar las repeticiones', () => { applyAligned(song, r.expanded.lines, r.expanded.marks, 'Letra con repeticiones y tiempos guardada.'); report.hidden = true; }, true);
+    }
+    applyAligned(song, lines, r.marks, 'Tiempos sacados del audio. Reproduce el audio para comprobarlos.');
+    if (had) btn('Volver a los tiempos anteriores', () => { applyAligned(song, lines, had, 'Se restauraron los tiempos anteriores.'); report.hidden = true; });
+  }
+  report.innerHTML = parts.join('');
+  if (actions.length) { const row = document.createElement('div'); row.className = 'row'; row.append(...actions); report.append(row); }
+  report.hidden = !parts.length && !actions.length;
+}
+
 // Al reproducir el audio del panel (sin seguimiento activo), la letra lo acompaña: sirve para revisar los tiempos.
 player.onplay = () => { if (!app.mode?.running) say('Revisando los tiempos con el audio del panel. Esto no usa el micrófono: para el uso en vivo pulsa 🎤 Escuchar.'); };
 player.onpause = () => { if (!app.mode?.running) say(''); };
@@ -429,6 +565,8 @@ function updateFollowButton() {
   if (!running) $('micLevel').style.width = '0';
 }
 async function startFollowing() {
+  // En vivo manda: nada pesado corre a la vez que el seguimiento.
+  if (aligning) { aligning.cancel(); note('autoStatus', 'Se detuvo «Sacar tiempos» para escuchar en vivo. Vuelve a pulsarlo cuando termines.'); }
   const mode = modes[app.settings.engine];
   if (mode.ready === false && (app.settings.engine === 'music' || app.settings.engine === 'track')) {
     say(mode.why(), true); openPanel(true);
@@ -447,7 +585,7 @@ async function startFollowing() {
 function stopFollowing() {
   if (!app.mode) return;
   app.mode.stop(); app.mode = null;
-  status('Detenido'); say(''); updateFollowButton(); releaseWake(); setProgress(0);
+  status('Detenido'); say(''); updateFollowButton(); releaseWake(); setProgress(0); app.unsure(false);
 }
 $('follow').onclick = () => app.mode?.running ? stopFollowing() : startFollowing();
 const FAIL = {
@@ -765,7 +903,7 @@ async function offlineInfo() {
   const sw = !!navigator.serviceWorker?.controller, u = await store.usage();
   const m = k => app.models[k] === 'ready' ? 'listo' : 'sin descargar';
   $('offlineInfo').textContent = (sw ? 'La app está guardada y abre sin Internet. ' : 'La app aún no está guardada para usar sin Internet (ábrela una vez por HTTPS). ') +
-    'Escuchar instrumentos y voz, y el ensayo con audio: siempre sin Internet. Whisper: ' + m('whisper') + '. Fonético: ' + m('phones') + '. Voz del navegador y búsqueda de letras: necesitan Internet.' +
+    'Escuchar instrumentos y voz, y el ensayo con audio: siempre sin Internet. Whisper: ' + m('whisper') + '. Fonético: ' + m('phones') + '. Sacar tiempos del audio: ' + m('align') + ' (preciso: ' + m('align-precise') + '). Voz del navegador y búsqueda de letras: necesitan Internet.' +
     (u ? ' Espacio usado: ' + (u.used / 1048576).toFixed(1) + ' MB.' : '');
 }
 $('persistBtn').onclick = async () => { const ok = await store.persist(); say(ok ? 'El navegador no borrará los datos guardados por falta de espacio.' : 'El navegador no concedió la protección; los datos siguen guardados, pero podría limpiarlos si falta espacio. Instalar la app ayuda.', !ok); };

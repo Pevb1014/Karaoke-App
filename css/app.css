@@ -144,3 +144,19 @@ body.panel-closed aside { display: none; }
 /* Nivel del micrófono: confirma que la app está escuchando */
 .meter { width: 46px; height: 8px; border-radius: 4px; background: #333646; overflow: hidden; flex: none; }
 .meter i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .1s linear; }
+
+/* Reporte de «Sacar tiempos del audio» */
+.report { font-size: 13px; line-height: 1.5; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; margin: 6px 0; }
+.report p { margin: 4px 0; }
+.report ul { margin: 4px 0; padding-left: 18px; color: var(--muted); }
+.report .row { margin-top: 6px; }
+.report .good { color: var(--accent); }
+.report .warn { color: var(--warn); }
+.report .bad { color: var(--error); }
+
+/* Cuando el seguimiento duda (busca la posición, tras pausa o salto) se ven
+   más versos próximos, para que nadie se quede sin letra mientras se reacomoda. */
+.line.extra { display: none; }
+.sequence.unsure .line.extra:not(:empty) { display: block; font-size: calc(var(--size) * .7); color: #8f98ab; }
+.sequence.unsure { gap: clamp(5px, 1.2vh, 14px); }
+.sequence.unsure .line.now { outline: 2px dashed color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 6px; border-radius: 6px; }

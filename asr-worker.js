@@ -1,10 +1,20 @@
 // Reconocimiento de voz local (sin enviar audio a Internet). Un solo worker
-// para los dos modelos: asr-worker.js?mode=whisper | ?mode=phones.
+// para los tres usos: asr-worker.js?mode=whisper | phones | align.
+// · whisper/phones: escuchar la voz en vivo, de a pocos segundos.
+// · align: transcribir una canción completa con tiempos por palabra para
+//   ubicar los versos (alineación forzada, ver js/align.js).
 // Los modelos se descargan una vez y quedan guardados para usar sin red.
-const MODE = new URL(self.location.href).searchParams.get('mode') === 'phones' ? 'phones' : 'whisper';
+// El modo llega en el nombre del worker: la URL no sirve, porque el service
+// worker la entrega desde la caché sin el «?mode=».
+const ASKED = self.name || new URL(self.location.href).searchParams.get('mode');
+const MODE = ['phones', 'align'].includes(ASKED) ? ASKED : ASKED === 'align-precise' ? 'align' : 'whisper';
 const LIB = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1';
 const PHONE_MODEL = 'onnx-community/wav2vec2-lv-60-espeak-cv-ft-ONNX';
 const WHISPER_MODEL = 'onnx-community/whisper-tiny';
+// Probado con 20 canciones reales en español (JamendoLyrics): tiny no
+// entiende la voz con música; base (76 MB) deja ~73 % de los versos a menos
+// de 1 s; small (250 MB, ~2× más lento) acierta bastante más en las difíciles.
+const ALIGN_MODEL = ASKED === 'align-precise' ? 'onnx-community/whisper-small_timestamped' : 'onnx-community/whisper-base_timestamped';
 
 let queue = Promise.resolve();
 
@@ -34,6 +44,13 @@ let queue = Promise.resolve();
         logits.dispose?.();
         return { text: phones.join(' ') };
       };
+    } else if (MODE === 'align') {
+      const asr = await pipeline('automatic-speech-recognition', ALIGN_MODEL, { device: 'wasm', dtype: 'q8', progress_callback });
+      const { transcribeSong } = await import('./js/align.js');
+      model = async (audio, language, id) => ({
+        words: await transcribeSong(async seg => (await asr(seg, { language, task: 'transcribe', return_timestamps: 'word', max_new_tokens: 224 })).chunks, audio,
+          p => { if (id != null) postMessage({ id, progress: p }); }),
+      });
     } else {
       const asr = await pipeline('automatic-speech-recognition', WHISPER_MODEL, { device: 'wasm', dtype: 'q8', progress_callback });
       model = (audio, language) => asr(audio, { language, task: 'transcribe', max_new_tokens: 32 });
@@ -41,7 +58,10 @@ let queue = Promise.resolve();
     self.onmessage = ({ data }) => {
       // Una petición a la vez; el hilo principal ya descarta si está ocupado.
       queue = queue.then(async () => {
-        try { const out = await model(data.audio, data.language); postMessage({ id: data.id, text: String(out.text || '').trim() }); }
+        try {
+          const out = await model(data.audio, data.language, data.id);
+          postMessage(out.words ? { id: data.id, words: out.words } : { id: data.id, text: String(out.text || '').trim() });
+        }
         catch (e) { postMessage({ id: data.id, error: e.message }); }
       });
     };

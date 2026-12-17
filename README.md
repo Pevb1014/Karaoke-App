@@ -11,7 +11,7 @@ App web (PWA) que muestra la letra de una canción y la va avanzando sola mientr
    - busca en [LRCLIB](https://lrclib.net) la letra con el tiempo de cada verso, comprobando que la duración coincida.
    - ¿No tienes el archivo? **Grabar con el micrófono**: pon la canción en otro aparato (YouTube, Spotify, radio) o grábala en el ensayo; mientras graba puedes marcar cada verso con la tecla M.
 2. **Buscar letra** muestra las versiones encontradas en LRCLIB (con su duración y primer verso) para elegir la correcta.
-3. Si LRCLIB no tiene la canción: escribe la letra (un verso por línea) y, en **Tiempos de los versos**, reproduce el audio y pulsa **Marcar** (o la tecla M) al comenzar cada verso.
+3. Si LRCLIB no tiene los tiempos: en **Tiempos de los versos** pulsa **✨ Sacar tiempos del audio**. La app escucha el MP3, ubica cada verso y revisa la letra (ver abajo). Si no hay letra, escribe un borrador con lo que entendió, ya con tiempos. También se pueden marcar a mano: reproduce el audio y pulsa **Marcar** (o la tecla M) al comenzar cada verso.
 4. Pulsa **🎤 Escuchar**. La app no reproduce nada: sigue lo que capta el micrófono (la banda, quien canta o ambos). La barrita junto al número de verso muestra el nivel del micrófono.
 
 Para armar un repertorio: **Repertorio → Agregar MP3…** acepta varios archivos a la vez. Con «Pasar sola a la siguiente canción», al terminar una canción carga la siguiente y sigue escuchando.
@@ -37,8 +37,29 @@ El avance manual siempre funciona: flechas, Re Pág / Av Pág (pedales Bluetooth
 - Se ejecutan 12 modelos en paralelo, uno por transposición, y se elige el tono que mejor explica lo escuchado.
 - Si no hay contenido armónico claro (silencio, aplausos, voz hablada), la posición se mantiene.
 - `VerseCursor` convierte la posición en el verso a mostrar: lo adelanta un poco (configurable) para que se alcance a leer, avanza al instante y pide confirmación para los saltos grandes.
+- Mientras duda (buscando la posición, tras una pausa o un salto), la pantalla muestra dos versos más y enmarca el que cree actual, para que nadie se quede sin letra mientras se reacomoda.
 
 Costo: ~0,5 ms por cuadro en un computador.
+
+## Sacar los tiempos del audio (y revisar la letra)
+
+`js/align.js` y `asr-worker.js?mode=align`, todo en el dispositivo:
+
+1. **Whisper** (whisper-base con tiempos por palabra, 76 MB, se descarga una vez) transcribe el MP3 en ventanas de 30 s. Las zonas donde falla (responde solo «[Música]» o entra en bucle repitiendo una frase) se vuelven a escuchar en trozos de 12 s.
+2. **Alineación forzada**: las palabras oídas se emparejan con la letra conocida (Needleman-Wunsch con parecido fonético del español: «hay»=«ay», «v»=«b», «z»=«s»…). Basta con que se entiendan algunas palabras de cada verso; los que no se oyen se ubican según el ritmo de la canción.
+3. **Revisión de la letra**: cuántas palabras coinciden, qué versos no se oyeron (¿no se cantan en esta versión?), cuáles quedaron dudosos, si la letra no es de esta canción, y qué partes se cantan sin estar escritas (p. ej. el coro repetido), con un botón para agregarlas.
+4. Si el resultado queda dudoso, ofrece el **modelo preciso** (whisper-small, 250 MB, ~2× más lento).
+
+Medido con 20 canciones reales en español de [JamendoLyrics](https://github.com/f90/jamendolyrics) (881 versos anotados a mano):
+
+| Modelo | Versos a ≤ 0,5 s | a ≤ 1 s | Mediana |
+|---|---|---|---|
+| base (76 MB) | 66 % | 73 % | 0,23 s |
+| small (250 MB), en las 6 más difíciles | 72 % (con base: 44 %) | 78 % (con base: 51 %) | 0,22 s |
+
+Los versos que el reporte marca como «claros» aciertan a ≤ 1 s el 95 % de las veces; los errores grandes están en los que marca «no se oyeron». En un computador de 4 núcleos, 80 s de audio tardan ~16 s en el navegador. Se ejecuta una sola vez por canción, en un worker aparte, y se cancela si empiezas a escuchar en vivo: no compite con el seguimiento.
+
+**Varios núcleos**: GitHub Pages no permite las cabeceras de aislamiento (COOP/COEP) que habilitan la memoria compartida; las agrega el service worker. Así el reconocimiento usa todos los núcleos (1,9× más rápido con 4).
 
 ## Estructura
 
@@ -56,9 +77,10 @@ js/id3.js             título y artista del MP3
 js/text-match.js      coincidencia de texto reconocido con los versos
 js/phones.js          coincidencia fonética
 js/migrate.js         importa los datos de la versión anterior
-asr-worker.js         Whisper / fonético en un worker (?mode=whisper|phones)
+js/align.js           tiempos de los versos desde el audio + revisión de la letra
+asr-worker.js         Whisper / fonético / alineación en un worker (nombre: whisper|phones|align|align-precise)
 sw.js                 funcionamiento sin Internet
-tests/                pruebas del motor musical con canciones sintéticas
+tests/                pruebas: motor musical (canciones sintéticas) y alineación (transcripción real de Whisper)
 ```
 
 ## Pruebas

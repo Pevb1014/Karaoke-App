@@ -45,11 +45,14 @@
   </details>
 
   <details class="card" id="marksCard"><summary>Tiempos de los versos</summary>
+    <div class="row"><button id="autoMarks" class="primary">✨ Sacar tiempos del audio</button></div>
+    <p class="note" id="autoStatus">Escucha el audio de la canción, ubica cada verso y revisa la letra. Sin Internet; la primera vez descarga un modelo de 76 MB.</p>
+    <div id="autoReport" class="report" hidden></div>
     <p class="note" id="marksStatus"></p>
     <p id="nextToMark" class="nextLine"></p>
     <div class="row"><button id="markBtn" class="primary" title="Tecla M">Marcar verso (M)</button><button id="undoMark">Deshacer</button><button id="clearMarks">Borrar</button></div>
     <div class="row"><span class="note grow">Corregir todos:</span><button id="shiftEarlier">−0,2 s</button><button id="shiftLater">+0,2 s</button></div>
-    <p class="note">Reproduce el audio y pulsa «Marcar» al comenzar cada verso. Sin audio, el primer toque inicia un cronómetro (ensayo).</p>
+    <p class="note">A mano: reproduce el audio y pulsa «Marcar» al comenzar cada verso. Sin audio, el primer toque inicia un cronómetro (ensayo).</p>
     <details><summary>Pegar tiempos LRC</summary>
       <textarea id="lrcText" rows="4" placeholder="[00:12.50] Primer verso"></textarea>
       <button id="lrcApply">Usar estos tiempos</button>
@@ -102,6 +105,8 @@
       <p class="line next" id="l2"></p>
       <p class="line later" id="l3"></p>
       <p class="line later" id="l4"></p>
+      <p class="line later extra" id="l5"></p>
+      <p class="line later extra" id="l6"></p>
     </div>
     <ol class="all" id="all" hidden></ol>
   </div>
