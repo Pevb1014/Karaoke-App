@@ -271,12 +271,12 @@ export class Follower {
  *    karaoke) en vez de congelarse; solo se detiene tras ~2,5 s sin música
  *    (la banda paró).
  */
-const SEQ = { beta: 9, stay: 0.25, step: 0.5, skip: 0.25, jump: 0, back: 24, ahead: 40, hold: 20, minStrength: 0, forget: 0.998, keySwitch: 10, startFrames: 8, pauseStrength: 0, resumeFrames: 2, pauseLevel: 0.6, hushLevel: 0.4 };
+const SEQ = { beta: 9, stay: 0.25, step: 0.5, skip: 0.25, jump: 0, back: 24, ahead: 40, hold: 20, minStrength: 0, forget: 0.998, keySwitch: 10, startFrames: 8, pauseStrength: 0, resumeFrames: 2, pauseLevel: 0.6, hushLevel: 0.4, boostFrames: 25, boostAhead: 240, boostJump: 0.0002, hushStrength: 0.5 };
 export class SeqFollower extends Follower {
   constructor(ref, opts = {}) { super(ref, { ...SEQ, ...opts }); }
   seek(seconds = 0, spread = 2) {
     const r = super.seek(seconds, spread);
-    this.centers = this.shifts.map(() => r.frame); this.nullRun = 0; this.strongRun = 0; this.snap = null; this.started = 0; this.startSnap = null; this.paused = false;
+    this.centers = this.shifts.map(() => r.frame); this.nullRun = 0; this.strongRun = 0; this.snap = null; this.started = 0; this.startSnap = null; this.paused = false; this.boost = 0;
     this.shifts.forEach((_, s) => this.window(s));
     this.last = { ...this.last, locked: true };
     return this.last;
@@ -285,12 +285,15 @@ export class SeqFollower extends Follower {
   // equivocados no arrastran la posición del correcto.
   window(s) {
     const M = this.M, c = Math.round(this.centers[s]), a = this.alpha[s];
-    const lo = Math.max(0, c - this.o.back), hi = Math.min(M - 1, c + this.o.ahead);
+    const lo = Math.max(0, c - this.o.back), hi = Math.min(M - 1, c + this.ahead());
     let sum = 0;
     for (let j = 0; j < M; j++) { if (j < lo || j > hi) a[j] = 0; else sum += a[j]; }
     if (sum > 0) for (let j = lo; j <= hi; j++) a[j] /= sum;
     else for (let j = lo; j <= hi; j++) a[j] = 1 / (hi - lo + 1);
   }
+  // Al retomar tras una pausa, se busca mucho más adelante por un rato: la
+  // música pudo seguir sonando bajita mientras parecía parada.
+  ahead() { return this.boost > 0 ? this.o.boostAhead : this.o.ahead; }
   center(s) {
     const a = this.alpha[s], M = this.M, w = 3;
     let best = 0, mass = -1, run = 0;
@@ -316,7 +319,7 @@ export class SeqFollower extends Follower {
     // gente, aplausos), aunque esos cuadros sí se usan para ubicarse.
     // Muy por debajo del volumen de la música: pausa aunque se cuele algo de
     // armonía (ruido, gente hablando).
-    const hushed = rms != null && this.level && rms < o.hushLevel * this.level;
+    const hushed = rms != null && this.level && rms < o.hushLevel * this.level && !(obs && (obs.strength ?? 0) >= o.hushStrength);
     const faint = hushed || ((weak || (obs.strength ?? 1) < o.pauseStrength) && (quiet || softer));
     // Al empezar un tramo sin armonía se guarda dónde iba: si resulta ser una
     // pausa de la banda, se vuelve a ese punto en vez de haber seguido de largo.
@@ -327,7 +330,7 @@ export class SeqFollower extends Follower {
     if (this.paused) {
       if (faint) this.strongRun = 0; else this.strongRun++;
       if (this.strongRun < o.resumeFrames) { this.silence++; this.last = { ...this.last, silent: true }; return this.last; }
-      this.paused = false; this.nullRun = 0; this.snap = null;
+      this.paused = false; this.nullRun = 0; this.snap = null; this.boost = o.boostFrames;
     }
     if (faint) { if (!this.nullRun && !(this.strongRun < 3 && this.snap)) this.snap = { alpha: this.alpha.map(a => a.slice()), centers: this.centers.slice(), last: this.last }; this.nullRun++; this.strongRun = 0; }
     else { this.nullRun = 0; if (++this.strongRun >= 3) this.snap = null; }
@@ -355,13 +358,17 @@ export class SeqFollower extends Follower {
     this.silence = 0; this.frames++;
     const { ref, valid, tmp, rot, M } = this;
     const beta = weak ? 0 : o.beta * Math.min(1, 0.4 + (obs.strength ?? 1));
+    const far = this.ahead(), boosting = this.boost > 0 && !weak;
     for (let s = 0; s < this.shifts.length; s++) {
       if (!weak) {
         const sh = this.shifts[s];
         for (let q = 0; q < 12; q++) { rot[q] = obs[(q + sh) % 12]; rot[12 + q] = obs[12 + (q + sh) % 12]; }
       }
       const a = this.alpha[s], cs = Math.round(this.centers[s]);
-      const lo = Math.max(0, cs - o.back), hi = Math.min(M - 1, cs + o.ahead + 2);
+      const lo = Math.max(0, cs - o.back), hi = Math.min(M - 1, cs + far + 2);
+      // Durante el refuerzo, una pizca de probabilidad «salta» a cualquier punto
+      // más adelante: solo gana si la música de verdad está allá.
+      const edge = cs + o.ahead, jumpP = boosting && hi > edge ? o.boostJump / (hi - edge) : 0;
       let total = 0;
       for (let j = lo; j <= hi; j++) {
         let sim = 1;
@@ -374,7 +381,8 @@ export class SeqFollower extends Follower {
             sim = 0.78 * x + 0.22 * y;
           }
         }
-        const prior = o.stay * a[j] + (j ? o.step * a[j - 1] : 0) + (j > 1 ? o.skip * a[j - 2] : 0);
+        let prior = o.stay * a[j] + (j ? o.step * a[j - 1] : 0) + (j > 1 ? o.skip * a[j - 2] : 0);
+        if (j > edge) prior += jumpP;
         const v = prior * Math.exp(beta * (sim - 1));
         tmp[j] = v; total += v;
       }
@@ -383,6 +391,7 @@ export class SeqFollower extends Follower {
       this.centers[s] = this.center(s); this.window(s);
       if (!weak) this.score[s] = this.score[s] * o.forget + Math.log(total);
     }
+    if (this.boost > 0) this.boost--;
     if (!weak && this.shifts.length > 1) {
       let best = this.active;
       for (let s = 0; s < this.shifts.length; s++) if (this.score[s] > this.score[best]) best = s;

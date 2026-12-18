@@ -18,16 +18,18 @@ async function reference() {
   return refFrames;
 }
 
-async function run(opts, followerOpts = {}, Cls = Follower) {
+async function run(opts, followerOpts = {}, Cls = Follower, { post, rms = false } = {}) {
   const ref = await reference();
   const live = render(song, { timbre: [1, .8, .2, .4, .1, .2], noise: 0.02, voice: 0.6, seed: 9, ...opts });
+  if (post) post(live.samples);
   const fx = new FeatureExtractor(), sm = new Smoother(), f = new Cls(ref, followerOpts);
   const buf = new Float32Array(N), rows = [];
   let cpu = 0;
   for (let i = 0; (i * HOP + N) <= live.samples.length; i++) {
     buf.set(live.samples.subarray(i * HOP, i * HOP + N));
     const t0 = performance.now();
-    const est = f.push(sm.push(fx.compute(buf)));
+    let e = 0; if (rms) for (let k = 0; k < N; k++) e += buf[k] * buf[k];
+    const est = f.push(sm.push(fx.compute(buf)), false, rms ? Math.sqrt(e / N) : undefined);
     cpu += performance.now() - t0;
     const at = (i * HOP + N) / SR, truth = truthAt(live.truth, at - 0.128);
     const err = truth == null ? null : Math.min(...equivalents(truth).map(e => Math.abs(e - est.seconds)));
@@ -92,6 +94,16 @@ test('pausa de 4 s y retoma (modo en orden)', async () => {
   const during = rows.filter(x => x.at > 22.6 && x.at < 26);
   assert.ok(during.every(x => x.est.seconds < 22 + 4));
   assert.ok(r < 1.5);
+});
+test('le bajan casi todo el volumen 9 s y lo vuelven a subir: alcanza a la canción', async () => {
+  // La música sigue sonando (casi muda) de 18 a 27 s; al subir el volumen la
+  // letra debe saltar a donde va la canción, no seguir desde donde quedó.
+  const { rows } = await run({}, {}, SeqFollower, { rms: true, post: x => { for (let i = 18 * SR; i < 27 * SR; i++) x[i] *= 0.003; } });
+  const r = relock(rows, 27);
+  console.log('  volumen abajo y arriba: reenganche', r.toFixed(2), 's');
+  assert.ok(r < 2.5);
+  const after = rows.filter(x => x.at > 30 && x.err != null);
+  assert.ok(after.filter(x => x.err < 1).length / after.length > 0.95);
 });
 test('repiten el coro (salto atrás 44→36)', async () => {
   const { rows } = await run({ map: [{ from: 0, to: 44, rate: 1 }, { from: 36, to: 56, rate: 1 }] });

@@ -72,13 +72,17 @@ Medido con canciones reales tocadas «en vivo» de forma simulada (eco de sala, 
 | Caso | 8 vallenatos del repertorio | 20 canciones en español (JamendoLyrics) | Antes |
 |---|---|---|---|
 | Igual que la grabación | 99,6 % | 98,9 % | 42 % |
-| Tempo que cambia cada 20 s (0,88×–1,12×) | 98,7 % | 99,3 % | 44 % |
+| Tempo que cambia cada 20 s (0,88×–1,12×) | 98,4 % | 99,4 % | 44 % |
 | La banda para 8 s a mitad | 99,6 % | 99,1 % | — |
-| Arrancan 10 s después de pulsar Escuchar | 99,6 % | 93,9 % | — |
+| Arrancan 10 s después de pulsar Escuchar | 99,6 % | 95,0 % | — |
+| Le bajan el volumen 10 s (al 15 %) y lo suben | 99,6 % | 90,8 % | 55 % |
+| Lo silencian 10 s (la música sigue) y lo suben | 95,9 %¹ | 86,3 % | 55 % |
 | Otro tono (+2 semitonos) y tempo variable | 98,6 % | 86,3 % | 29 % |
 | Repiten 4 versos / se saltan 4 versos (sin corregir) | 75 % / 52 % | — | 42 % / 42 % |
 
-Las pausas se reconocen por dos señales juntas: no hay armonía **y** baja el volumen frente al de la música (así una intro de percusión o un saludo hablado no se toman por pausa). Al confirmarse (~2,5 s) la letra vuelve al punto donde paró la música y espera; retoma con ~0,3 s de música.
+¹ Durante los 10 s sin sonido la letra se queda quieta (se toma como pausa); al volver el sonido salta a donde va la canción en ~1 s.
+
+Las pausas se reconocen por dos señales juntas: no hay armonía **y** baja el volumen frente al de la música (así una intro de percusión o un saludo hablado no se toman por pausa). Al confirmarse (~2,5 s) la letra vuelve al punto donde paró la música y espera; retoma con ~0,3 s de música. Si la música suena bajita pero con acordes claros, no cuenta como pausa y se sigue normal. Al retomar, durante ~3 s busca hasta 30 s más adelante, por si la música siguió sonando mientras parecía parada (bajaron el volumen, se tapó el micrófono).
 
 Costo: ~0,1 ms por cuadro en orden y ~0,5 ms en libre, en un computador.
 
