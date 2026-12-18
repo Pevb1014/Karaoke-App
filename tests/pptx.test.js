@@ -22,29 +22,41 @@ const songs = [
   { title: 'Sin tiempos & <cosas>', artist: '', lines: ['A', 'B'], marks: null },
 ];
 
-test('una portada por canción, intro, un verso por diapositiva y cierre', () => {
+test('índice, una portada por canción, intro, un verso por diapositiva y cierre', () => {
   const r = buildPptx(songs, { lead: 0.5, perSlide: 'line' });
-  // 1: portada + intro + 3 versos · 2: portada + 2 versos · fin
-  assert.equal(r.slides, 5 + 3 + 1);
+  // índice · 1: portada + intro + 3 versos · 2: portada + 2 versos · fin
+  assert.equal(r.slides, 1 + 5 + 3 + 1);
   assert.equal(r.timed, 1);
+  assert.equal(r.index, true);
   const f = unzip(r.bytes);
-  const slide = i => f[`ppt/slides/slide${i}.xml`];
+  const slide = i => f[`ppt/slides/slide${i}.xml`], rels = i => f[`ppt/slides/_rels/slide${i}.xml.rels`];
   const adv = i => slide(i).match(/<p:transition[^>]*>/)[0];
-  assert.match(adv(1), /advClick="1"\/>/);                 // portada: espera clic
-  assert.doesNotMatch(adv(1), /advTm/);
-  assert.match(adv(2), /advTm="5500"/);                    // intro: 6 − 0,5 s
-  assert.match(adv(3), /advTm="4000"/);                    // verso 1 dura 4 s
-  assert.match(adv(4), /advTm="4500"/);
-  assert.doesNotMatch(adv(5), /advTm/);                    // último verso: espera clic
-  assert.match(slide(5), /Siguiente canción: Sin tiempos &amp; &lt;cosas&gt;/);
-  for (const i of [6, 7, 8, 9]) assert.doesNotMatch(adv(i), /advTm/); // sin tiempos: solo clic
-  assert.match(slide(3), /Verso uno.*Verso dos/s);       // verso actual y el siguiente
-  assert.match(f['ppt/presentation.xml'], /<p:sldId id="264" r:id="rId18"\/>/);
-  assert.ok(f['[Content_Types].xml'].includes('/ppt/slides/slide9.xml'));
+  assert.match(adv(1), /advClick="1"\/>/);                 // índice: espera
+  assert.match(adv(2), /advClick="1"\/>/);                 // portada: espera clic
+  assert.doesNotMatch(adv(2), /advTm/);
+  assert.match(adv(3), /advTm="5500"/);                    // intro: 6 − 0,5 s
+  assert.match(adv(4), /advTm="4000"/);                    // verso 1 dura 4 s
+  assert.match(adv(5), /advTm="4500"/);
+  assert.doesNotMatch(adv(6), /advTm/);                    // último verso: espera clic
+  assert.match(slide(6), /Siguiente canción: Sin tiempos &amp; &lt;cosas&gt;/);
+  for (const i of [7, 8, 9, 10]) assert.doesNotMatch(adv(i), /advTm/); // sin tiempos: solo clic
+  assert.match(slide(4), /Verso uno.*Verso dos/s);       // verso actual y el siguiente
+  assert.match(f['ppt/presentation.xml'], /<p:sldId id="265" r:id="rId19"\/>/);
+  assert.ok(f['[Content_Types].xml'].includes('/ppt/slides/slide10.xml'));
+  // Índice: cada canción salta a su portada (diapositivas 2 y 7).
+  assert.match(slide(1), /Primera/);
+  assert.equal((slide(1).match(/ppaction:\/\/hlinksldjump/g) || []).length, 2);
+  assert.match(rels(1), /Id="rId2"[^>]*Target="slide2.xml"/);
+  assert.match(rels(1), /Id="rId3"[^>]*Target="slide7.xml"/);
+  // Las demás diapositivas tienen el botón para volver al índice.
+  for (const i of [2, 4, 8, 10]) { assert.match(slide(i), /☰ Canciones/); assert.match(rels(i), /Target="slide1.xml"/); }
+  assert.doesNotMatch(slide(1), /☰ Canciones/);
 });
-test('sin intro si el primer verso empieza enseguida', () => {
+test('una sola canción: sin índice; sin intro si el primer verso empieza enseguida', () => {
   const r = buildPptx([{ title: 'X', lines: ['a', 'b'], marks: [0.8, 3] }]);
   assert.equal(r.slides, 1 + 2 + 1);
+  assert.equal(r.index, false);
+  assert.doesNotMatch(unzip(r.bytes)['ppt/slides/slide2.xml'], /Canciones|hlinkClick/);
 });
 test('ZIP con CRC correctos', async () => {
   const { crc32 } = await import('node:zlib');

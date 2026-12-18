@@ -11,6 +11,10 @@
 //  - El último verso de cada canción espera un clic: no se pasa sola a la
 //    siguiente canción.
 //  - Las canciones sin tiempos avanzan solo con clic.
+//  - Con 2 o más canciones, la primera diapositiva es un ÍNDICE: tocar una
+//    canción salta a su portada; y cada diapositiva tiene un botón
+//    «☰ Canciones» para volver al índice (cambiar de canción en cualquier
+//    momento, por ejemplo si la banda cambia el orden).
 // PowerPoint no escucha: si la banda va más rápido o más lento que la
 // grabación, alguien corrige con el clic.
 
@@ -38,27 +42,58 @@ export function fitSize(text, big = true) {
   return n <= 22 ? 7200 : n <= 34 ? 6000 : n <= 50 ? 5400 : n <= 90 ? 4400 : n <= 140 ? 3600 : 2800;
 }
 
-let shapeId = 1;
-function textBox(name, { x, y, w, h }, text, { size, color, bold = false, italic = false, anchor = 'ctr' }) {
+let shapeId = 1, slideLinks = [];
+/** `link`: clave del destino ('index' o 'song:N'); toda la caja es clicable.
+ *  `fill`/`line`: fondo y borde (para que se vea como botón). */
+function textBox(name, { x, y, w, h }, text, { size, color, bold = false, italic = false, anchor = 'ctr', link = null, fill = null, line = null, align = 'ctr' }) {
   const id = ++shapeId;
-  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${esc(name)}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>`
-    + `<p:spPr><a:xfrm><a:off x="${Math.round(x)}" y="${Math.round(y)}"/><a:ext cx="${Math.round(w)}" cy="${Math.round(h)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>`
+  let click = '';
+  if (link) { slideLinks.push(link); click = `<a:hlinkClick r:id="rId${slideLinks.length + 1}" action="ppaction://hlinksldjump"/>`; }
+  const fillXml = fill ? `<a:solidFill><a:srgbClr val="${fill}"/></a:solidFill>` : '<a:noFill/>';
+  const lineXml = line ? `<a:ln w="12700"><a:solidFill><a:srgbClr val="${line}"/></a:solidFill></a:ln>` : '';
+  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${esc(name)}">${click}</p:cNvPr><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>`
+    + `<p:spPr><a:xfrm><a:off x="${Math.round(x)}" y="${Math.round(y)}"/><a:ext cx="${Math.round(w)}" cy="${Math.round(h)}"/></a:xfrm><a:prstGeom prst="${fill || line ? 'roundRect' : 'rect'}"><a:avLst/></a:prstGeom>${fillXml}${lineXml}</p:spPr>`
     + `<p:txBody><a:bodyPr wrap="square" lIns="91440" rIns="91440" anchor="${anchor}"><a:noAutofit/></a:bodyPr><a:lstStyle/>`
-    + (Array.isArray(text) ? text : [{ text, color, bold, italic }]).map(p => paragraph(p, size)).join('') + '</p:txBody></p:sp>';
+    + (Array.isArray(text) ? text : [{ text, color, bold, italic, align }]).map(p => paragraph(p, size)).join('') + '</p:txBody></p:sp>';
 }
 /** Un renglón centrado; `space` = espacio antes (centésimas de punto). */
-function paragraph({ text, color, bold = false, italic = false, space = 0 }, size) {
-  return `<a:p><a:pPr algn="ctr">${space ? `<a:spcBef><a:spcPts val="${space}"/></a:spcBef>` : ''}</a:pPr><a:r><a:rPr lang="es-CO" sz="${size}" b="${bold ? 1 : 0}" i="${italic ? 1 : 0}" dirty="0"><a:solidFill><a:srgbClr val="${color}"/></a:solidFill><a:latin typeface="Arial"/><a:cs typeface="Arial"/></a:rPr><a:t>${esc(text)}</a:t></a:r></a:p>`;
+function paragraph({ text, color, bold = false, italic = false, space = 0, align = 'ctr' }, size) {
+  return `<a:p><a:pPr algn="${align}">${space ? `<a:spcBef><a:spcPts val="${space}"/></a:spcBef>` : ''}</a:pPr><a:r><a:rPr lang="es-CO" sz="${size}" b="${bold ? 1 : 0}" i="${italic ? 1 : 0}" dirty="0"><a:solidFill><a:srgbClr val="${color}"/></a:solidFill><a:latin typeface="Arial"/><a:cs typeface="Arial"/></a:rPr><a:t>${esc(text)}</a:t></a:r></a:p>`;
 }
 
 /** @param {number|null} advMs avanzar solo tras estos ms (null: solo con clic) */
-function slideXml(shapes, advMs) {
-  shapeId = 1;
+function slideXml(shapes, advMs, { back = true } = {}) {
+  shapeId = 1; slideLinks = [];
+  // Botón para volver al índice (se agrega al final: queda encima de todo).
+  if (back && hasIndex) shapes = [...shapes, ['Índice', { x: 0.15 * EMU, y: H - 0.62 * EMU, w: 1.9 * EMU, h: 0.46 * EMU }, '☰ Canciones', { size: 1400, color: COLORS.small, link: 'index', line: '3A3F52' }]];
   const body = shapes.map(s => textBox(...s)).join('');
+  const links = slideLinks;
   const tr = advMs != null ? `<p:transition advClick="1" advTm="${Math.max(0, Math.round(advMs))}"/>` : '<p:transition advClick="1"/>';
-  return XML + `<p:sld ${NS}><p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="${COLORS.bg}"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>`
+  const xml = XML + `<p:sld ${NS}><p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="${COLORS.bg}"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>`
     + `<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>`
     + body + `</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>${tr}</p:sld>`;
+  return { xml, links };
+}
+let hasIndex = false;
+
+/** Índice: cada canción es un botón que salta a su portada (1 o 2 columnas). */
+function indexSlide(songs, name) {
+  const n = songs.length, cols = n > 8 ? 2 : 1, rows = Math.ceil(n / cols);
+  const top = 1.45 * EMU, avail = H - top - 0.85 * EMU, gap = 0.12 * EMU;
+  const rowH = Math.min(0.85 * EMU, (avail - gap * (rows - 1)) / rows);
+  const colW = (W - 2 * M - (cols - 1) * 0.3 * EMU) / cols;
+  const size = Math.max(1400, Math.min(2800, Math.round(rowH / EMU * 72 * 0.5) * 100));
+  const shapes = [
+    ['Repertorio', box(0.35 * EMU, 0.7 * EMU), name || 'Repertorio', { size: 3600, color: COLORS.title, bold: true }],
+    ['Ayuda', box(0.95 * EMU, 0.45 * EMU), 'Toca una canción para ir a ella · un clic en otro lado empieza por la primera', { size: 1400, color: COLORS.small, italic: true }],
+  ];
+  songs.forEach((song, k) => {
+    const c = Math.floor(k / rows), r = k % rows;
+    const label = `${k + 1}.  ${song.title || 'Sin título'}${song.artist ? '  ·  ' + song.artist : ''}`;
+    shapes.push([`Canción ${k + 1}`, { x: M + c * (colW + 0.3 * EMU), y: top + r * (rowH + gap), w: colW, h: rowH }, label,
+      { size, color: COLORS.now, link: 'song:' + k, fill: '1B1D29', line: '3A3F52', align: 'l' }]);
+  });
+  return slideXml(shapes, null, { back: false });
 }
 
 const M = 0.4 * EMU;                     // margen lateral
@@ -130,9 +165,12 @@ function stanzaSlide(song, group, cur, advMs, foot, after) {
  * @returns {{bytes: Uint8Array, slides: number, timed: number}}
  */
 export function buildPptx(songs, { name = 'Repertorio', lead = 0.45, perSlide = 'stanza' } = {}) {
-  const slides = [];
+  const slides = [], targets = {};
   let timed = 0;
+  hasIndex = songs.length > 1;
+  if (hasIndex) { targets.index = 1; slides.push(indexSlide(songs, name)); }
   songs.forEach((song, k) => {
+    targets['song:' + k] = slides.length + 1;
     const lines = song.lines.filter(Boolean), marks = song.marks?.length === lines.length ? song.marks : null;
     if (marks) timed++;
     const nextTitle = songs[k + 1]?.title;
@@ -161,11 +199,12 @@ export function buildPptx(songs, { name = 'Repertorio', lead = 0.45, perSlide = 
     });
   });
   slides.push(slideXml([['Fin', box(2.6 * EMU, 2.2 * EMU), 'Fin del repertorio', { size: 6000, color: COLORS.title, bold: true }]], null));
-  return { bytes: zip(packageFiles(slides, name)), slides: slides.length, timed };
+  hasIndex = false;
+  return { bytes: zip(packageFiles(slides, name, targets)), slides: slides.length, timed, index: !!targets.index };
 }
 
 /* ── Paquete OOXML ──────────────────────────────────────────────────── */
-function packageFiles(slides, name) {
+function packageFiles(slides, name, targets = {}) {
   const f = {};
   const n = slides.length;
   f['[Content_Types].xml'] = XML + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
@@ -213,9 +252,10 @@ function packageFiles(slides, name) {
   f['ppt/slideLayouts/slideLayout1.xml'] = XML + `<p:sldLayout ${NS} type="blank" preserve="1"><p:cSld name="Blank">${emptyTree}</p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>`;
   f['ppt/slideLayouts/_rels/slideLayout1.xml.rels'] = XML + `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}slideMaster" Target="../slideMasters/slideMaster1.xml"/></Relationships>`;
   f['ppt/theme/theme1.xml'] = THEME;
-  slides.forEach((xml, i) => {
+  slides.forEach(({ xml, links }, i) => {
     f[`ppt/slides/slide${i + 1}.xml`] = xml;
-    f[`ppt/slides/_rels/slide${i + 1}.xml.rels`] = XML + `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}slideLayout" Target="../slideLayouts/slideLayout1.xml"/></Relationships>`;
+    f[`ppt/slides/_rels/slide${i + 1}.xml.rels`] = XML + `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}slideLayout" Target="../slideLayouts/slideLayout1.xml"/>`
+      + links.map((key, k) => `<Relationship Id="rId${k + 2}" Type="${REL}slide" Target="slide${targets[key]}.xml"/>`).join('') + '</Relationships>';
   });
   return f;
 }
