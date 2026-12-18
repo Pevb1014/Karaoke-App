@@ -253,6 +253,18 @@ export class Follower {
       const m = P[Math.min(M, j + w + 1)] - P[Math.max(0, j - w)];
       if (m > bestMass) { bestMass = m; best = j; }
     }
+    // Gemelos (partes que suenan igual): entre los picos casi tan probables como
+    // el mejor, quedarse con el más cercano a donde iba.
+    if (this.o.nearTwin && this.last && this.frames > 0) {
+      const from = this.last.frame, limit = bestMass * this.o.nearTwin;
+      let pick = best;
+      for (let j = 0; j < M; j += 2) {
+        if (Math.abs(j - from) >= Math.abs(pick - from)) continue;
+        const m = P[Math.min(M, j + w + 1)] - P[Math.max(0, j - w)];
+        if (m >= limit) pick = j;
+      }
+      best = pick;
+    }
     const confidence = P[Math.min(M, best + wide + 1)] - P[Math.max(0, best - wide)];
     // Media local ponderada: posición con resolución menor que un cuadro.
     let num = 0, den = 0;
@@ -271,12 +283,15 @@ export class Follower {
  *    karaoke) en vez de congelarse; solo se detiene tras ~2,5 s sin música
  *    (la banda paró).
  */
-const SEQ = { beta: 9, stay: 0.25, step: 0.5, skip: 0.25, jump: 0, back: 24, ahead: 40, hold: 20, minStrength: 0, forget: 0.998, keySwitch: 10, startFrames: 8, pauseStrength: 0, resumeFrames: 2, pauseLevel: 0.6, hushLevel: 0.4, boostFrames: 25, boostAhead: 240, boostJump: 0.0002, hushStrength: 0.5 };
+const SEQ = { beta: 9, stay: 0.25, step: 0.5, skip: 0.25, jump: 0, back: 24, ahead: 40, hold: 20, minStrength: 0, forget: 0.998, keySwitch: 10, startFrames: 8, pauseStrength: 0, resumeFrames: 2, pauseLevel: 0.6, hushLevel: 0.4, boostFrames: 25, boostAhead: 240, boostJump: 0.0002, hushStrength: 0.5,
+  // Vigilante de saltos (ver watchJump)
+  watch: true, wDecay: 0.96, wBias: 0.5, wMargin: 4, wTwin: 0.85, wFrames: 4, wGap: 60, wKeyAge: 80, wKeyLead: 20, wRel: 0.3, wRace: 24, wWin: 8 };
 export class SeqFollower extends Follower {
   constructor(ref, opts = {}) { super(ref, { ...SEQ, ...opts }); }
   seek(seconds = 0, spread = 2) {
     const r = super.seek(seconds, spread);
     this.centers = this.shifts.map(() => r.frame); this.nullRun = 0; this.strongRun = 0; this.snap = null; this.started = 0; this.startSnap = null; this.paused = false; this.boost = 0;
+    this.L = new Float32Array(this.M); this.L2 = new Float32Array(this.M); this.sims = new Float32Array(this.M); this.cand = null; this.race = null; this.jumps = 0;
     this.shifts.forEach((_, s) => this.window(s));
     this.last = { ...this.last, locked: true };
     return this.last;
@@ -291,7 +306,7 @@ export class SeqFollower extends Follower {
     for (const a of this.alpha) { let sum = 0; for (let j = 0; j < M; j++) { a[j] = Math.exp(-0.5 * ((j - c) / sd) ** 2); sum += a[j]; } for (let j = 0; j < M; j++) a[j] /= sum || 1; }
     this.centers = this.shifts.map(() => Math.max(0, Math.min(M - 1, Math.round(c))));
     this.shifts.forEach((_, s) => this.window(s));
-    this.snap = null; this.nullRun = 0;
+    this.snap = null; this.nullRun = 0; this.cand = null; this.race = null; this.L?.fill(0);
     this.last = { ...this.last, frame: this.centers[0], seconds: Math.max(0, seconds) };
   }
   // Cada tono tiene su propia ventana: mientras se descubre el tono, los
@@ -404,17 +419,114 @@ export class SeqFollower extends Follower {
       if (!(total > 0)) continue;
       for (let j = lo; j <= hi; j++) a[j] = tmp[j] / total;
       this.centers[s] = this.center(s); this.window(s);
-      if (!weak) this.score[s] = this.score[s] * o.forget + Math.log(total);
+      if (!weak) { this.score[s] = this.score[s] * o.forget + Math.log(total); if (s === this.active) this.llMain = Math.log(total); }
     }
     if (this.boost > 0) this.boost--;
     if (!weak && this.shifts.length > 1) {
       let best = this.active;
       for (let s = 0; s < this.shifts.length; s++) if (this.score[s] > this.score[best]) best = s;
-      if (best !== this.active && this.score[best] - this.score[this.active] > o.keySwitch) this.active = best;
+      if (best !== this.active && this.score[best] - this.score[this.active] > o.keySwitch) { this.active = best; this.keyAge = 0; this.L.fill(0); this.cand = null; this.race = null; }
     }
+    this.keyAge = (this.keyAge || 0) + (weak ? 0 : 1);
+    // Solo con el tono ya claro: con el tono equivocado todo se parece a todo.
+    let jumped = false;
+    if (o.watch && !weak && this.started >= o.startFrames && this.keyAge > o.wKeyAge && this.keySure()) jumped = this.watchJump(obs, beta);
     const est = this.estimate();
-    this.last = { ...est, locked: true, weak, fit: this.fit, resumed: this.boost > 0 };
+    this.last = { ...est, locked: true, weak, fit: this.fit, resumed: this.boost > 0, jumped };
     return this.last;
+  }
+  /**
+   * Vigilante de saltos: la banda repitió o se saltó una parte.
+   * Compara el cuadro con TODA la canción (solo el tono activo) y acumula, para
+   * cada punto, cuánto viene coincidiendo de forma sostenida, con tempo libre
+   * (alineación local tipo Smith-Waterman, que se olvida sola).
+   * Salta solo si un tramo lejano le gana con claridad al tramo cercano
+   * durante `wFrames` cuadros. Si hay tramos «gemelos» casi igual de buenos
+   * (partes que suenan igual), elige el más cercano a donde iba; y si ese
+   * gemelo es el cercano, no se mueve.
+   */
+  keySure() {
+    if (this.shifts.length < 2) return true;
+    let second = -Infinity;
+    for (let s = 0; s < this.shifts.length; s++) if (s !== this.active && this.score[s] > second) second = this.score[s];
+    return this.score[this.active] - second > this.o.wKeyLead;
+  }
+  watchJump(obs, beta) {
+    const o = this.o, M = this.M, { ref, valid, rot, sims } = this;
+    const sh = this.shifts[this.active];
+    for (let q = 0; q < 12; q++) { rot[q] = obs[(q + sh) % 12]; rot[12 + q] = obs[12 + (q + sh) % 12]; }
+    let mean = 0;
+    for (let j = 0; j < M; j++) {
+      let sim = 0.35;
+      if (valid[j]) {
+        const base = j * 24; let x = 0, y = 0;
+        for (let q = 0; q < 12; q++) { x += rot[q] * ref[base + q]; y += rot[12 + q] * ref[base + 12 + q]; }
+        sim = 0.78 * x + 0.22 * y;
+      }
+      sims[j] = sim; mean += sim;
+    }
+    mean /= M;
+    if (this.race && this.runRace(beta)) return true;
+    let sd = 0; for (let j = 0; j < M; j++) sd += (sims[j] - mean) ** 2;
+    sd = Math.sqrt(sd / M) || 1;
+    const L = this.L, P = this.L2; P.set(L);
+    let best = 0;
+    for (let j = 0; j < M; j++) {
+      const prev = Math.max(P[j], j ? P[j - 1] : 0, j > 1 ? P[j - 2] : 0);
+      const v = o.wDecay * prev + (sims[j] - mean) / sd - o.wBias;
+      L[j] = v > 0 ? v : 0;
+      if (L[j] > L[best]) best = j;
+    }
+    const cs = Math.round(this.centers[this.active]);
+    const lo = Math.max(0, cs - o.back), hi = Math.min(M - 1, cs + this.ahead());
+    let near = 0; for (let j = lo; j <= hi; j++) if (L[j] > near) near = L[j];
+    const top = L[best];
+    if ((best >= lo && best <= hi) || top - near < Math.max(o.wMargin, o.wRel * top)) { this.cand = null; return false; }
+    // Gemelos: otros picos lejos del mejor con puntaje parecido.
+    let pick = best;
+    const twin = top * o.wTwin;
+    for (let j = 0; j < M; j++) {
+      if (L[j] < twin || Math.abs(j - best) < o.wGap) continue;
+      if (Math.abs(j - cs) < Math.abs(pick - cs)) pick = j;
+    }
+    if (pick >= lo && pick <= hi) { this.cand = null; return false; }
+    if (this.race) return false;
+    if (this.cand && Math.abs(this.cand.j - pick) < 12) { this.cand.n++; this.cand.j = pick; }
+    else this.cand = { j: pick, n: 1 };
+    if (this.cand.n < o.wFrames) return false;
+    // Prueba: un segundo seguidor arranca en el candidato y compite con el
+    // actual durante `wRace` cuadros; gana si explica mejor lo que se oye.
+    const lo2 = Math.max(0, pick - 16), hi2 = Math.min(M - 1, pick + 56), a = new Float64Array(hi2 - lo2 + 1);
+    for (let j = lo2; j <= hi2; j++) a[j - lo2] = Math.exp(-0.5 * ((j - pick) / 4) ** 2);
+    this.race = { lo: lo2, hi: hi2, a, ll: 0, llMain: 0, n: 0 };
+    this.cand = null;
+    return false;
+  }
+  /** Avanza la prueba del candidato; true si ganó (y ya se saltó). */
+  runRace(beta) {
+    const o = this.o, r = this.race, a = r.a, sims = this.sims, n = a.length;
+    let total = 0;
+    const prev = a.slice();
+    let sum0 = 0; for (let k = 0; k < n; k++) sum0 += prev[k];
+    for (let k = 0; k < n; k++) {
+      const prior = (o.stay * prev[k] + (k ? o.step * prev[k - 1] : 0) + (k > 1 ? o.skip * prev[k - 2] : 0)) / (sum0 || 1);
+      const v = prior * Math.exp(beta * (sims[r.lo + k] - 1));
+      a[k] = v; total += v;
+    }
+    if (!(total > 0)) { this.race = null; return false; }
+    for (let k = 0; k < n; k++) a[k] /= total;
+    r.ll += Math.log(total); r.llMain += this.llMain; r.n++;
+    if (r.n < o.wRace) return false;
+    this.race = null;
+    if (r.ll - r.llMain < o.wWin) return false;
+    let best = 0; for (let k = 1; k < n; k++) if (a[k] > a[best]) best = k;
+    const pick = r.lo + best, L = this.L;
+    // Saltar: conserva tono y volumen aprendidos.
+    this.cand = null; this.jumps++;
+    const keepL = L.slice();
+    this.relocate(pick * HOP_S, 0.5);
+    this.L.set(keepL);
+    return true;
   }
 }
 
@@ -423,9 +535,25 @@ export class SeqFollower extends Follower {
  * protección contra parpadeos. `marks[i]` = segundo en que empieza el verso i.
  */
 export class VerseCursor {
-  constructor(marks, { lead = 0.45, minConfidence = 0.5, confirmFrames = 3 } = {}) {
+  constructor(marks, { lead = 0.45, minConfidence = 0.5, confirmFrames = 3, texts = null } = {}) {
     this.marks = marks; this.lead = lead; this.minConfidence = minConfidence; this.confirmFrames = confirmFrames;
     this.index = 0; this.pending = null;
+    // Versos con la misma letra (coros repetidos): da igual en cuál copia va la
+    // música, así que se elige la más cercana al verso actual.
+    this.twins = null;
+    if (texts) {
+      const key = t => String(t || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9ñ ]+/g, '').replace(/\s+/g, ' ').trim();
+      const groups = new Map();
+      texts.forEach((t, i) => { const k = key(t); if (k) (groups.get(k) || groups.set(k, []).get(k)).push(i); });
+      this.twins = texts.map((t, i) => groups.get(key(t)) || [i]);
+    }
+  }
+  nearestTwin(target, cur = this.index) {
+    const g = this.twins?.[target];
+    if (!g || g.length < 2) return target;
+    let best = target;
+    for (const i of g) { const d = Math.abs(i - cur), bd = Math.abs(best - cur); if (d < bd || (d === bd && i > best)) best = i; }
+    return best;
   }
   verseAt(seconds) {
     const m = this.marks;
@@ -438,7 +566,7 @@ export class VerseCursor {
   /** @returns {number|null} nuevo verso, o null si no hay cambio. */
   update(est) {
     if (!est || est.silent || est.confidence < this.minConfidence) { this.pending = null; return null; }
-    const target = this.verseAt(est.seconds + this.lead), cur = this.index;
+    const cur = this.index, target = this.nearestTwin(this.verseAt(est.seconds + this.lead), cur);
     if (target === cur) { this.pending = null; return null; }
     // Avance normal al verso siguiente: inmediato.
     if (target === cur + 1) { this.index = target; this.pending = null; return target; }
@@ -459,8 +587,8 @@ export class VerseCursor {
 
 /**
  * Cursor «en orden»: la letra solo avanza, de a un verso, cuando la posición
- * pasa el inicio del siguiente. Nunca retrocede sola (para eso están los
- * botones).
+ * pasa el inicio del siguiente. Solo salta (atrás o adelante) cuando el
+ * vigilante de saltos del seguidor lo confirma (`est.jumped`).
  */
 export class SeqCursor extends VerseCursor {
   update(est) {
@@ -473,6 +601,8 @@ export class SeqCursor extends VerseCursor {
     }
     if (est.silent) return null;
     this.rewoundSeen = false;
+    // El vigilante confirmó que la banda repitió o se saltó una parte: ir directo.
+    if (est.jumped) { const v = this.verseAt(est.seconds + this.lead); if (v !== this.index) { this.index = v; return v; } return null; }
     const next = this.index + 1;
     if (next >= this.marks.length || est.seconds + this.lead < this.marks[next]) return null;
     this.index = next; return next;

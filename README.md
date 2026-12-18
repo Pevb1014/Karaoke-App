@@ -65,7 +65,7 @@ En Inicio hay un solo modo, el que se adapta (escuchar la música). Los modos de
 
 | Modo | Internet | Reacción | Notas |
 |---|---|---|---|
-| **🎤 Escuchar instrumentos y voz** (recomendado) | No | ~0,3 s | Compara la armonía que capta el micrófono con la huella del audio de referencia. Por defecto **en orden**: la letra solo avanza, verso por verso, al ritmo de la banda (acelere, frene, pare o toque en otro tono). Opción **libre**: busca en toda la canción (repeticiones y saltos), pero se confunde con partes que suenan igual. |
+| **🎤 Escuchar instrumentos y voz** (recomendado) | No | ~0,3 s | Compara la armonía que capta el micrófono con la huella del audio de referencia. Por defecto **en orden**: la letra avanza verso por verso al ritmo de la banda (acelere, frene, pare o toque en otro tono) y, si la banda repite o se salta una parte, se reubica sola en ~3 s. Opción **libre**: busca siempre en toda la canción. Si la letra se desfasa, toca el verso donde van. |
 | ▶ Pista sin voz | No | Inmediata | Botón en Inicio si la canción tiene pista: la reproduce y la letra va con ella (para cantar sin banda). |
 | Voz · navegador | Sí | ~0,5–1 s | Web Speech API (Chrome envía el audio a Google). Mejor sin música fuerte. |
 | Voz · Whisper local | Solo la 1.ª vez (~40 MB) | 1–2 s | Corre en el dispositivo. |
@@ -78,8 +78,10 @@ El avance manual siempre funciona: flechas, Re Pág / Av Pág (pedales Bluetooth
 `js/music-engine.js`, sin dependencias:
 
 - Cada 128 ms se calcula un vector de 24 valores: las 12 notas (cromagrama) de todo el espectro y de los graves, con compresión logarítmica y sin el componente plano (ruido).
-- **En orden** (`SeqFollower`, por defecto): un modelo oculto de Markov que solo mira una ventana cercana a donde va (3 s atrás, 5 s adelante). En cada cuadro la posición se queda o avanza 1 o 2 cuadros (tempo de 0× a 2×); nunca salta lejos, así un coro idéntico más adelante no lo confunde. Si la armonía no es clara sigue avanzando a ritmo (como un karaoke) en vez de congelarse; si pasan ~2,5 s sin música, entiende que la banda paró y vuelve al punto donde paró. No arranca hasta oír ~1 s de música. `SeqCursor` muestra los versos en orden, de a uno, y nunca retrocede solo (para eso están ← →).
-- **Libre** (`Follower`): el mismo modelo sobre **toda** la grabación, con una probabilidad muy baja de saltar a cualquier punto: encuentra a la banda si repite o se salta una parte, pero en canciones con secciones que suenan igual (vallenato, coros repetidos) puede saltar a la copia equivocada.
+- **En orden** (`SeqFollower`, por defecto): un modelo oculto de Markov que solo mira una ventana cercana a donde va (3 s atrás, 5 s adelante). En cada cuadro la posición se queda o avanza 1 o 2 cuadros (tempo de 0× a 2×), así un coro idéntico más adelante no lo confunde. Si la armonía no es clara sigue avanzando a ritmo (como un karaoke) en vez de congelarse; si pasan ~2,5 s sin música, entiende que la banda paró y vuelve al punto donde paró. No arranca hasta oír ~1 s de música. `SeqCursor` muestra los versos en orden, de a uno.
+- **Vigilante de saltos** (dentro de `SeqFollower`): en cada cuadro compara lo que suena con **toda** la canción (solo en el tono ya detectado) y acumula qué tramos vienen coincidiendo de forma sostenida, con tempo libre. Si un tramo lejano gana con claridad al cercano, arranca un segundo seguidor ahí y lo pone a competir con el actual durante ~3 s; solo si explica mejor lo que se oye, la letra salta (atrás o adelante). Si hay tramos «gemelos» que suenan igual, prefiere el más cercano. Así sigue repeticiones, saltos y pausas que no se notaron (por ejemplo, cuando el celular sube solo el volumen del micrófono), sin los saltos en falso del modo libre.
+- **Tocar para corregir**: tocar un verso visible lleva la letra ahí; el seguimiento continúa desde ese punto sin olvidar el tono ni el volumen.
+- **Libre** (`Follower`): el mismo modelo sobre **toda** la grabación, con una probabilidad muy baja de saltar a cualquier punto: encuentra a la banda si repite o se salta una parte, pero en canciones con secciones que suenan igual (vallenato, coros repetidos) puede saltar a la copia equivocada. Para reducirlo: entre picos casi igual de probables se queda con el más cercano, confirma los saltos lejanos durante ~1 s y, si dos versos tienen la misma letra, muestra la copia más cercana.
 - Se ejecutan 12 modelos en paralelo, uno por transposición, y se elige el tono que mejor explica lo escuchado (memoria larga: la banda no suele cambiar de tono).
 - `VerseCursor` (modo libre) adelanta un poco el verso (configurable), avanza al instante y pide confirmación para los saltos grandes; mientras duda, la pantalla muestra dos versos más.
 
@@ -94,7 +96,10 @@ Medido con canciones reales tocadas «en vivo» de forma simulada (eco de sala, 
 | Le bajan el volumen 10 s (al 15 %) y lo suben | 99,6 % | 90,8 % | 55 % |
 | Lo silencian 10 s (la música sigue) y lo suben | 95,9 %¹ | 86,3 % | 55 % |
 | Otro tono (+2 semitonos) y tempo variable | 98,6 % | 86,3 % | 29 % |
-| Repiten 4 versos / se saltan 4 versos (sin corregir) | 75 % / 52 % | — | 42 % / 42 % |
+| Repiten 4 versos (sin corregir) | 95,0 % (antes 59 %) | 86,1 % (antes 65 %) | 42 % |
+| Se saltan 4 versos (sin corregir) | 94,9 % (antes 40 %) | 80,2 % (antes 49 %) | 42 % |
+| Se saltan 4 versos en otro tono (+2) | 91,2 % (antes 41 %) | — | — |
+| Paran 4 s / 7 s y el celular sube solo el micrófono | 96,4 % / 96,6 % (antes 89,5 % / 81,1 %) | — | — |
 
 ¹ Durante los 10 s sin sonido la letra se queda quieta (se toma como pausa); al volver el sonido salta a donde va la canción en ~1 s.
 

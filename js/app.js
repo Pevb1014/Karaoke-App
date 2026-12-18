@@ -70,6 +70,8 @@ const seq = $('seq'), MAX_LATER = 14;
 // l0 anterior · l1 actual · l2 siguiente · l3… los que quepan (se ocultan los que no).
 for (let i = 3; i < 3 + MAX_LATER; i++) { const p = document.createElement('p'); p.className = 'line later'; p.id = 'l' + i; seq.append(p); }
 const slots = Array.from({ length: 3 + MAX_LATER }, (_, i) => $('l' + i));
+// Tocar un verso visible lleva la letra ahí (corrige al seguimiento en vivo).
+slots.forEach((el, k) => { if (k === 1) return; el.onclick = () => { if (!el.textContent || el.classList.contains('cue')) return; goTo(app.index - 1 + k); }; });
 let progressValue = 0, progressFrame = 0;
 
 function nextSongTitle() {

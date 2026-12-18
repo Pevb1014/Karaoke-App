@@ -96,6 +96,7 @@ audio { width: 100%; }
 .sequence { display: flex; flex-direction: column; gap: clamp(8px, 1.8vh, 20px); text-align: center; will-change: transform; }
 .line { font-size: var(--size); line-height: 1.2; font-weight: 650; overflow-wrap: anywhere; position: relative; }
 .line:empty { display: none; }
+.line:not(.now):not(.cue) { cursor: pointer; }
 .line.prev { font-size: calc(var(--size) * .62); color: #6f7789; font-weight: 500; }
 .line.now { color: var(--accent); }
 .line.now::after { content: ""; position: absolute; left: 50%; bottom: -6px; height: 3px; border-radius: 3px; background: var(--accent); width: calc(var(--p, 0) * 60%); transform: translateX(-50%); opacity: .7; }

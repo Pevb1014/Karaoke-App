@@ -34,8 +34,11 @@ export class MusicMode {
     this.follower = new (this.ordered ? SeqFollower : Follower)(unpack(s.fingerprint), {
       autoKey: opts.key === 'auto', shift: opts.key === 'auto' ? 0 : ((Number(opts.key) % 12) + 12) % 12,
       startSeconds: startIndex > 0 ? marks[startIndex] : 0, startSpread: startIndex > 0 ? 1.5 : (this.ordered ? 1 : 4),
+      ...(this.ordered ? {} : FREE),
     });
-    this.cursor = new (this.ordered ? SeqCursor : VerseCursor)(marks, { lead: opts.lead });
+    // Libre: los saltos lejanos se confirman ~1 s antes de mostrarse, y entre
+    // versos con la misma letra se queda con el más cercano.
+    this.cursor = new (this.ordered ? SeqCursor : VerseCursor)(marks, { lead: opts.lead, ...(this.ordered ? {} : { confirmFrames: 8, texts: this.app.lines }) });
     this.cursor.set(startIndex);
     this.sm.reset();
     // Voz de apoyo (a capela, o cuando la banda baja y queda la voz).
@@ -127,10 +130,16 @@ export class MusicMode {
   songChanged() { if (this.running) { this.build(0); if (this.follower) this.app.say('Canción cambiada · escuchando…'); } }
   seek(index) {
     if (!this.follower) return;
-    this.follower.seek(this.app.song.marks[index], 1.5); this.cursor.set(index); this.nearEnd = false; this.endedAt = 0;
+    // Ya sonando: reubicar sin olvidar el tono ni el volumen aprendidos.
+    const t = this.app.song.marks[index];
+    if (this.follower.relocate && this.follower.frames > 0) this.follower.relocate(t, 1.5); else this.follower.seek(t, 1.5);
+    this.cursor.set(index); this.nearEnd = false; this.endedAt = 0;
   }
   stop() { this.running = false; this.mic?.stop(); this.mic = null; this.follower = null; this.va = null; }
 }
+
+/** Ajustes del modo libre (medidos con el repertorio vallenato). */
+const FREE = { nearTwin: 0.6, forget: 0.998, keySwitch: 10 };
 
 /* Modelo de voz de apoyo: uno solo, cargado al empezar a escuchar (desde la
    caché del dispositivo: es el mismo de «Sacar tiempos»). */

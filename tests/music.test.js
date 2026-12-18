@@ -176,3 +176,28 @@ test('SeqCursor: solo avanza de a uno y nunca retrocede solo', () => {
   c.set(2);
   assert.equal(c.update({ seconds: 5, silent: true, rewound: true }), 1); // la banda paró antes: deshace
 });
+
+test('en orden con vigilante: repiten una parte (44→36) y la letra vuelve sola', async () => {
+  const { rows, follower } = await run({ map: [{ from: 0, to: 44, rate: 1 }, { from: 36, to: 56, rate: 1 }] }, {}, SeqFollower, { rms: true });
+  const r = relock(rows, 44), w = display(rows, SeqCursor);
+  console.log('  en orden, repiten: reenganche', r.toFixed(2), 's, saltos', follower.jumps, ', verso equivocado', w.toFixed(2), 's');
+  assert.ok(follower.jumps >= 1);
+  // Confirmar el salto toma ~3 s en canciones reales; en esta sintética, con
+  // secciones muy parecidas, ~6 s.
+  assert.ok(r < 7.5);
+  assert.ok(w < 7.5);
+});
+test('en orden con vigilante: sin cambios de estructura no salta nunca', async () => {
+  for (const opts of [{}, { map: [{ from: 0, to: song.duration, rate: 0.9 }] }]) {
+    const { follower, rows } = await run(opts, {}, SeqFollower, { rms: true });
+    assert.equal(follower.jumps, 0);
+    assert.ok(display(rows, SeqCursor) < 1);
+  }
+});
+test('VerseCursor: entre versos con la misma letra elige el más cercano', () => {
+  const c = new VerseCursor([0, 4, 8, 12, 16, 20], { lead: 0, texts: ['a', 'Coro', 'b', 'c', 'coro', 'd'] });
+  c.set(3);
+  // La música dice «verso 1» (coro); la copia más cercana es la 4.
+  for (let k = 0; k < 4; k++) c.update({ seconds: 5, confidence: 1 });
+  assert.equal(c.index, 4);
+});
