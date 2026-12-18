@@ -102,6 +102,25 @@ Las pausas se reconocen por dos señales juntas: no hay armonía **y** baja el v
 
 Costo: ~0,1 ms por cuadro en orden y ~0,5 ms en libre, en un computador.
 
+### Voz cuando no hay música (a capela)
+
+Si el modelo de «Sacar tiempos» ya está descargado (Configuración → Sin Internet), el modo de Inicio también escucha la voz, sin descargar nada más ni usar Internet (`js/voice-assist.js`):
+
+- Solo pide reconocimiento cuando hace falta: hay sonido pero la música no encaja (a capela, solo voz), está en pausa o acaba de retomar. Con la banda sonando bien no gasta nada.
+- Reconoce los últimos ~3,5 s con Whisper base en el dispositivo y busca esas palabras en los versos cercanos (1 atrás, 4–6 adelante) con una alineación que tolera errores de reconocimiento. Retroceder o saltar más de un verso exige más palabras coincidentes, para no saltar por una frase suelta o un saludo hablado.
+- Se desactiva en Configuración → Seguimiento.
+
+Medido con los 8 vallenatos, voz separada de los MP3 (prueba local, no incluida en la app) con eco y ruido:
+
+| Caso | Solo música | Música + voz |
+|---|---|---|
+| A capela toda la canción | 76,6 % | 89,4 % |
+| La banda corta y sigue la voz sola | 93,6 % | 98,7 % |
+| Arranca la voz sola y luego entra la banda | 99,7 % | 99,4 % |
+| Banda completa | 100 % | 100 % (0 pedidos de voz) |
+
+Ojo: la voz separada conserva algo del acordeón, así que estos números son optimistas. En el navegador cada reconocimiento tarda ~1,2–1,6 s en un computador de 4 núcleos; en celular puede tardar más (no medido). Lo hablado que no está en la letra (saludos, dedicatorias) se ignora.
+
 ## Sacar los tiempos del audio (y revisar la letra)
 
 `js/align.js` y `asr-worker.js?mode=align`, todo en el dispositivo:
@@ -130,6 +149,7 @@ css/app.css           estilos
 js/app.js             interfaz: secciones Inicio, Biblioteca, Repertorios y Configuración
 js/modes.js           modos de seguimiento (micrófono: música o voz; pista o grabación)
 js/pista.js           empareja la pista sin voz con la original (DTW sobre la huella)
+js/voice-assist.js    cuándo escuchar la voz y en qué verso va lo cantado
 js/music-engine.js    huella musical y seguidor (sin dependencias)
 js/capture.js         micrófono a 16 kHz con AudioWorklet
 js/capture-worklet.js procesador de audio (filtro + remuestreo)
@@ -141,9 +161,9 @@ js/phones.js          coincidencia fonética
 js/migrate.js         importa los datos de la versión anterior
 js/align.js           tiempos de los versos desde el audio + revisión de la letra
 js/pptx.js            exportar el repertorio a PowerPoint (OOXML + ZIP propios)
-asr-worker.js         Whisper / fonético / alineación en un worker (nombre: whisper|phones|align|align-precise)
+asr-worker.js         Whisper / fonético / alineación en un worker (nombre: whisper|phones|align|align-precise|listen)
 sw.js                 funcionamiento sin Internet
-tests/                pruebas: motor musical (canciones sintéticas), alineación (transcripción real de Whisper), pista sin voz y PowerPoint
+tests/                pruebas: motor musical (canciones sintéticas), alineación (transcripción real de Whisper), pista sin voz, voz a capela y PowerPoint
 ```
 
 ## Pruebas

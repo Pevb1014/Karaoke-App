@@ -23,7 +23,7 @@ const DEMO = {
   title: 'Prueba de seguimiento', artist: '',
   lyrics: 'Comienza un nuevo día\nEl cielo empieza a brillar\nCaminamos todos juntos\nNada nos puede parar\nCantamos con alegría\nLa música nos hace volar\nSeguimos nuestro camino\nHasta volver a empezar',
 };
-const DEFAULT_SETTINGS = { engine: 'music', lang: 'es-CO', key: 'auto', order: 'order', lead: 0.45, autoNext: false, font: innerWidth < 500 ? 28 : innerWidth < 960 ? 34 : 44, keepAudio: true, view: 'karaoke', ahead: 3 };
+const DEFAULT_SETTINGS = { engine: 'music', lang: 'es-CO', key: 'auto', order: 'order', lead: 0.45, autoNext: false, font: innerWidth < 500 ? 28 : innerWidth < 960 ? 34 : 44, keepAudio: true, view: 'karaoke', ahead: 3, voiceAssist: true };
 
 /* ── Estado ─────────────────────────────────────────────────────────── */
 const app = {
@@ -47,6 +47,8 @@ const app = {
   level(rms) { meterValue = Math.max(meterValue * 0.7, Math.min(1, Math.sqrt(rms) * 4)); if (!meterFrame) meterFrame = requestAnimationFrame(() => { meterFrame = 0; $('micLevel').style.width = Math.round(meterValue * 100) + '%'; }); },
   modelReady(kind) { app.models[kind] = 'ready'; store.kv.set('models', app.models); updateFollowButton(); offlineInfo(); say('Modelo listo. Funciona sin Internet desde ahora.'); },
   getAudio: id => store.audio.get(id).catch(() => null),
+  /** La voz de apoyo usa el modelo de «Sacar tiempos»: solo si ya está descargado. */
+  voiceModelReady() { return this.models.align === 'ready'; },
 };
 
 let meterValue = 0, meterFrame = 0;
@@ -922,7 +924,7 @@ function applySettings() {
   const s = app.settings;
   $('engine').value = s.engine; $('lang').value = s.lang; $('key').value = s.key; $('lead').value = s.lead;
   $('order').value = s.order || 'order';
-  $('leadOut').textContent = s.lead.toFixed(2).replace('.', ',') + ' s'; $('autoNext').checked = s.autoNext; $('keepAudio').checked = s.keepAudio;
+  $('leadOut').textContent = s.lead.toFixed(2).replace('.', ',') + ' s'; $('autoNext').checked = s.autoNext; $('voiceAssist').checked = s.voiceAssist !== false; voiceInfo(); $('keepAudio').checked = s.keepAudio;
   setFont(s.font); $('ahead').value = String(s.ahead ?? 3); applyAhead();
   engineInfo(); applyView(); updateFollowButton();
 }
@@ -933,6 +935,12 @@ $('key').onchange = () => { app.settings.key = $('key').value; saveSettings(); i
 $('lead').oninput = () => { app.settings.lead = Number($('lead').value); $('leadOut').textContent = app.settings.lead.toFixed(2).replace('.', ',') + ' s'; if (app.mode?.cursor) app.mode.cursor.lead = app.settings.lead; saveSettingsSoon(); };
 $('order').onchange = () => { app.settings.order = $('order').value; engineInfo(); saveSettings(); if (app.mode === modes.music && app.mode.running) app.mode.build(app.index); };
 $('autoNext').onchange = () => { app.settings.autoNext = $('autoNext').checked; saveSettings(); };
+$('voiceAssist').onchange = () => { app.settings.voiceAssist = $('voiceAssist').checked; saveSettings(); if (app.mode === modes.music && app.mode.running) app.mode.build(app.index); voiceInfo(); };
+function voiceInfo() {
+  note('voiceInfo', !app.settings.voiceAssist ? 'Apagado: la letra sigue solo a la música (y al ritmo cuando no hay acordes).'
+    : app.voiceModelReady() ? 'Listo: cuando no hay música (a capela) o queda solo la voz, la app reconoce las palabras en el dispositivo, sin Internet, y ubica el verso.'
+    : 'Falta el modelo de voz (76 MB, el mismo de «Sacar tiempos»). Descárgalo en «Descargas y uso sin Internet» o usando «Sacar tiempos» una vez.', app.settings.voiceAssist && !app.voiceModelReady() ? 'error' : '');
+}
 
 /* ── Repertorios y biblioteca ───────────────────────────────────────── */
 const activeSet = () => app.reps?.sets.find(r => r.id === app.reps.active) || app.reps?.sets[0];
@@ -1231,6 +1239,7 @@ async function offlineInfo() {
   ].join('');
   const all = shell && persisted && alignOk && songs.length && !missing.length;
   $('prepareOffline').textContent = all ? 'Todo listo ✓' : 'Dejar todo listo sin Internet';
+  voiceInfo();
   $('offlineInfo').textContent = (u ? 'Espacio usado: ' + (u.used / 1048576).toFixed(0) + ' MB' + (u.quota ? ' de ' + (u.quota / 1073741824).toFixed(1) + ' GB disponibles.' : '.') : '');
 }
 /** Descarga el modelo para sacar tiempos sin procesar nada (queda guardado). */
@@ -1304,4 +1313,5 @@ async function init() {
   }
 }
 init();
+if (new URLSearchParams(location.search).has('debug')) globalThis.canto = { app, modes };
 $('offlineCard').addEventListener('toggle', () => { if ($('offlineCard').open) offlineInfo(); });

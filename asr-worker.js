@@ -7,7 +7,7 @@
 // El modo llega en el nombre del worker: la URL no sirve, porque el service
 // worker la entrega desde la caché sin el «?mode=».
 const ASKED = self.name || new URL(self.location.href).searchParams.get('mode');
-const MODE = ['phones', 'align'].includes(ASKED) ? ASKED : ASKED === 'align-precise' ? 'align' : 'whisper';
+const MODE = ['phones', 'align', 'listen'].includes(ASKED) ? ASKED : ASKED === 'align-precise' ? 'align' : 'whisper';
 const LIB = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1';
 const PHONE_MODEL = 'onnx-community/wav2vec2-lv-60-espeak-cv-ft-ONNX';
 const WHISPER_MODEL = 'onnx-community/whisper-tiny';
@@ -52,6 +52,11 @@ let queue = Promise.resolve();
           p => { if (id != null) postMessage({ id, progress: p }); },
           { done: done || {}, onWindow: (key, chunks) => { if (id != null) postMessage({ id, window: key, chunks }); } }),
       });
+    } else if (MODE === 'listen') {
+      // Voz de apoyo en vivo: el mismo modelo de «Sacar tiempos» (ya
+      // descargado), solo texto, de a ~3,5 s.
+      const asr = await pipeline('automatic-speech-recognition', 'onnx-community/whisper-base_timestamped', { device: 'wasm', dtype: 'q8', progress_callback });
+      model = (audio, language) => asr(audio, { language, task: 'transcribe', max_new_tokens: 32 });
     } else {
       const asr = await pipeline('automatic-speech-recognition', WHISPER_MODEL, { device: 'wasm', dtype: 'q8', progress_callback });
       model = (audio, language) => asr(audio, { language, task: 'transcribe', max_new_tokens: 32 });

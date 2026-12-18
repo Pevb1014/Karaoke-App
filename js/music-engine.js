@@ -281,6 +281,19 @@ export class SeqFollower extends Follower {
     this.last = { ...this.last, locked: true };
     return this.last;
   }
+  /**
+   * Mueve la posición sin reiniciar lo aprendido (tono, volumen de la música),
+   * por ejemplo cuando la voz dice en qué verso van. Si la música está en
+   * pausa, sigue en pausa: al volver, se retoma desde aquí.
+   */
+  relocate(seconds, spread = 1) {
+    const c = seconds / HOP_S, sd = Math.max(1, spread / HOP_S), M = this.M;
+    for (const a of this.alpha) { let sum = 0; for (let j = 0; j < M; j++) { a[j] = Math.exp(-0.5 * ((j - c) / sd) ** 2); sum += a[j]; } for (let j = 0; j < M; j++) a[j] /= sum || 1; }
+    this.centers = this.shifts.map(() => Math.max(0, Math.min(M - 1, Math.round(c))));
+    this.shifts.forEach((_, s) => this.window(s));
+    this.snap = null; this.nullRun = 0;
+    this.last = { ...this.last, frame: this.centers[0], seconds: Math.max(0, seconds) };
+  }
   // Cada tono tiene su propia ventana: mientras se descubre el tono, los
   // equivocados no arrastran la posición del correcto.
   window(s) {
@@ -369,7 +382,7 @@ export class SeqFollower extends Follower {
       // Durante el refuerzo, una pizca de probabilidad «salta» a cualquier punto
       // más adelante: solo gana si la música de verdad está allá.
       const edge = cs + o.ahead, jumpP = boosting && hi > edge ? o.boostJump / (hi - edge) : 0;
-      let total = 0;
+      let total = 0, fit = 0;
       for (let j = lo; j <= hi; j++) {
         let sim = 1;
         if (!weak) {
@@ -380,12 +393,14 @@ export class SeqFollower extends Follower {
             for (let q = 0; q < 12; q++) { x += rot[q] * ref[base + q]; y += rot[12 + q] * ref[base + 12 + q]; }
             sim = 0.78 * x + 0.22 * y;
           }
+          if (s === this.active && Math.abs(j - cs) <= 4 && sim > fit) fit = sim;
         }
         let prior = o.stay * a[j] + (j ? o.step * a[j - 1] : 0) + (j > 1 ? o.skip * a[j - 2] : 0);
         if (j > edge) prior += jumpP;
         const v = prior * Math.exp(beta * (sim - 1));
         tmp[j] = v; total += v;
       }
+      if (s === this.active) this.fit = weak ? null : fit;
       if (!(total > 0)) continue;
       for (let j = lo; j <= hi; j++) a[j] = tmp[j] / total;
       this.centers[s] = this.center(s); this.window(s);
@@ -398,7 +413,7 @@ export class SeqFollower extends Follower {
       if (best !== this.active && this.score[best] - this.score[this.active] > o.keySwitch) this.active = best;
     }
     const est = this.estimate();
-    this.last = { ...est, locked: true, weak };
+    this.last = { ...est, locked: true, weak, fit: this.fit, resumed: this.boost > 0 };
     return this.last;
   }
 }

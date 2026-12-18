@@ -7,6 +7,7 @@ import { FeatureExtractor, Smoother, Follower, VerseCursor, SeqFollower, SeqCurs
 import { findMatch } from './text-match.js';
 import { locatePhones } from './phones.js';
 import { mapTime } from './pista.js';
+import { VoiceAssist } from './voice-assist.js';
 
 const clock = () => performance.now();
 const fmt = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
@@ -37,6 +38,9 @@ export class MusicMode {
     this.cursor = new (this.ordered ? SeqCursor : VerseCursor)(marks, { lead: opts.lead });
     this.cursor.set(startIndex);
     this.sm.reset();
+    // Voz de apoyo (a capela, o cuando la banda baja y queda la voz).
+    this.va = opts.voiceAssist !== false && this.app.voiceModelReady?.() ? new VoiceAssist({ lines: this.app.lines, marks, duration: s.duration }) : null;
+    this.voiceRing = this.va ? new Float32Array(16000 * 3.5) : null; this.voiceId = (this.voiceId || 0) + 1;
     this.endedAt = 0; this.nearEnd = false; this.locked = false;
   }
   async start() {
@@ -44,6 +48,7 @@ export class MusicMode {
     this.fx = new FeatureExtractor(); this.sm = new Smoother();
     this.ring = new Float32Array(N); this.lastSay = 0;
     this.build(this.app.index);
+    if (this.va) listener(this.app); // se prepara mientras arranca la banda
     this.mic = new MicCapture();
     this.mic.onblock = b => this.block(b);
     this.mic.onended = () => this.app.fail('audio-capture');
@@ -63,6 +68,7 @@ export class MusicMode {
     const est = this.follower.push(this.sm.push(this.fx.compute(this.ring)), quiet, Math.sqrt(er / N));
     const v = this.cursor.update(est);
     if (v != null) this.app.follow(v, { source: 'music' });
+    if (this.va) this.listenVoice(b, est, Math.sqrt(er / N));
     if (est.locked && !est.silent) {
       this.app.progress(this.cursor.progress(est.seconds));
       if (!this.locked) { this.locked = true; this.app.say(''); }
@@ -78,11 +84,36 @@ export class MusicMode {
     if (t - this.lastSay > 400) {
       this.lastSay = t;
       const shift = est.shift ? ' · tono ' + (est.shift > 6 ? est.shift - 12 : '+' + est.shift) : '';
-      const msg = est.waiting ? 'Esperando que arranque la música…'
+      const msg = this.va?.listening && this.voiceSaid && t - this.voiceSaid < 4000 ? 'Siguiendo la voz · ' + fmt(est.seconds)
+        : est.waiting ? 'Esperando que arranque la música…'
         : est.silent ? (this.ordered ? 'La música paró · la letra espera' : 'Esperando música…')
         : est.locked ? (this.ordered ? 'En orden · ' : 'Siguiendo · ') + fmt(est.seconds) + shift : 'Buscando la posición…';
       this.app.status(msg, est.locked && !est.silent ? 'live' : '');
     }
+  }
+  // Guarda los últimos 3,5 s y, si la música no ayuda pero hay sonido, pide
+  // reconocer la voz (una consulta a la vez, como mucho una por segundo).
+  listenVoice(b, est, rms) {
+    const ring = this.voiceRing;
+    ring.copyWithin(0, b.length); ring.set(b, ring.length - b.length);
+    if (!this.va.frame(est, rms, clock() / 1000)) return;
+    const w = listener(this.app);
+    if (!w?.ready) { this.va.busy = false; return; }
+    const audio = ring.slice(), id = this.voiceId, sent = clock();
+    const stats = this.voiceStats ??= { asks: 0, moves: 0, ms: 0, last: '' };
+    stats.asks++;
+    w.onresult = d => {
+      if (!this.running || id !== this.voiceId || !this.va) return;
+      stats.ms += clock() - sent; stats.last = d.text || d.error || '';
+      if (d.error) { this.va.busy = false; return; }
+      const m = this.va.result(d.text || '', this.cursor.index, (clock() - sent) / 1000);
+      if (m) stats.moves++;
+      if (!m) return;
+      this.voiceSaid = clock();
+      this.follower.relocate?.(m.seconds, 0.6);
+      if (m.verse !== this.cursor.index) { this.cursor.set(m.verse); this.app.follow(m.verse, { source: 'voice' }); }
+    };
+    w.worker.postMessage({ audio, id, language: (this.app.settings.lang || 'es').slice(0, 2) }, [audio.buffer]);
   }
   // Fin de la canción: pasó el último verso, llegó al final de la huella y
   // luego hubo silencio (o cambió la música) durante ~2,5 s.
@@ -98,7 +129,24 @@ export class MusicMode {
     if (!this.follower) return;
     this.follower.seek(this.app.song.marks[index], 1.5); this.cursor.set(index); this.nearEnd = false; this.endedAt = 0;
   }
-  stop() { this.running = false; this.mic?.stop(); this.mic = null; this.follower = null; }
+  stop() { this.running = false; this.mic?.stop(); this.mic = null; this.follower = null; this.va = null; }
+}
+
+/* Modelo de voz de apoyo: uno solo, cargado al empezar a escuchar (desde la
+   caché del dispositivo: es el mismo de «Sacar tiempos»). */
+let listenW = null;
+export function listener(app) {
+  if (listenW) return listenW;
+  const w = { worker: new Worker(new URL('../asr-worker.js?mode=listen', import.meta.url), { type: 'module', name: 'listen' }), ready: false, onresult: null };
+  listenW = w;
+  w.worker.onerror = () => { w.worker.terminate(); if (listenW === w) listenW = null; };
+  w.worker.onmessage = ({ data: d }) => {
+    if (d.fatal) { w.worker.terminate(); if (listenW === w) listenW = null; return; }
+    if (d.ready) { w.ready = true; return; }
+    if (d.loading) return;
+    w.onresult?.(d);
+  };
+  return w;
 }
 
 /* ── Pista: reproduce el MP3 guardado; la letra va exacta ──────────── */
