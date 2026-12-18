@@ -91,7 +91,7 @@ audio { width: 100%; }
 .repPick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
 .repPick select { flex: 1; min-width: 0; min-height: 38px; padding: 4px 10px; background: transparent; border-color: transparent; color: var(--accent); font-weight: 700; text-overflow: ellipsis; }
 #repCount { color: var(--muted); font-weight: 400; font-size: 12px; white-space: nowrap; flex: none; }
-.stage { flex: 1; min-height: 0; overflow: auto; padding: clamp(10px, 3vh, 36px) clamp(14px, 4vw, 64px); display: flex; flex-direction: column; gap: 12px; }
+.stage { position: relative; flex: 1; min-height: 0; overflow: auto; padding: clamp(10px, 3vh, 36px) clamp(14px, 4vw, 64px); display: flex; flex-direction: column; gap: 12px; }
 .songTitle { color: var(--muted); font-size: 14px; text-align: center; }
 .sequence { display: flex; flex-direction: column; gap: clamp(8px, 1.8vh, 20px); text-align: center; will-change: transform; }
 .line { font-size: var(--size); line-height: 1.2; font-weight: 650; overflow-wrap: anywhere; position: relative; }
@@ -101,6 +101,7 @@ audio { width: 100%; }
 .line.now::after { content: ""; position: absolute; left: 50%; bottom: -6px; height: 3px; border-radius: 3px; background: var(--accent); width: calc(var(--p, 0) * 60%); transform: translateX(-50%); opacity: .7; }
 .line.next { color: var(--text); }
 .line.later { color: #a8b0c2; font-size: calc(var(--size) * .85); }
+.line.later ~ .line.later ~ .line.later { color: #8a92a5; }
 .line.cue { color: var(--muted); font-style: italic; font-size: calc(var(--size) * .6); }
 .all { list-style: none; margin: 0 auto; padding: 0 0 40vh; max-width: 1100px; width: 100%; font-size: calc(var(--size) * .8); line-height: 1.45; font-weight: 600; }
 .all li { color: #9aa3b5; padding: 2px 8px; border-radius: 8px; cursor: pointer; }
@@ -184,8 +185,6 @@ body.fakeFull .tabs { display: none; }
 
 /* Cuando el seguimiento duda (busca la posición, tras pausa o salto) se ven
    más versos próximos, para que nadie se quede sin letra mientras se reacomoda. */
-.line.extra { display: none; }
-.sequence.unsure .line.extra:not(:empty) { display: block; font-size: calc(var(--size) * .7); color: #8f98ab; }
 .sequence.unsure { gap: clamp(5px, 1.2vh, 14px); }
 .sequence.unsure .line.now { outline: 2px dashed color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 6px; border-radius: 6px; }
 

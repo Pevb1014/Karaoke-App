@@ -23,7 +23,7 @@ const DEMO = {
   title: 'Prueba de seguimiento', artist: '',
   lyrics: 'Comienza un nuevo día\nEl cielo empieza a brillar\nCaminamos todos juntos\nNada nos puede parar\nCantamos con alegría\nLa música nos hace volar\nSeguimos nuestro camino\nHasta volver a empezar',
 };
-const DEFAULT_SETTINGS = { engine: 'music', lang: 'es-CO', key: 'auto', order: 'order', lead: 0.45, autoNext: false, font: innerWidth < 500 ? 28 : innerWidth < 960 ? 34 : 44, keepAudio: true, view: 'karaoke', ahead: 3, voiceAssist: true };
+const DEFAULT_SETTINGS = { engine: 'music', lang: 'es-CO', key: 'auto', order: 'order', lead: 0.45, autoNext: false, font: innerWidth < 500 ? 28 : innerWidth < 960 ? 34 : 44, keepAudio: true, view: 'karaoke', ahead: 'auto', voiceAssist: true };
 
 /* ── Estado ─────────────────────────────────────────────────────────── */
 const app = {
@@ -36,7 +36,7 @@ const app = {
   // Llamadas desde los modos de seguimiento
   follow(i) { setIndex(i); },
   /** Si el seguimiento duda, se ven más versos próximos para no quedarse sin letra. */
-  unsure(on) { if (seq.classList.contains('unsure') !== on) seq.classList.toggle('unsure', on); },
+  unsure(on) { if (seq.classList.contains('unsure') !== on) { seq.classList.toggle('unsure', on); fitLines(); } },
   progress(p) { setProgress(p); },
   say, status,
   songEnded,
@@ -66,7 +66,10 @@ function say(msg, warn = false) {
 function note(id, msg, kind = '') { const el = $(id); el.textContent = msg; el.className = 'note' + (kind ? ' ' + kind : ''); }
 
 /* ── Letra en pantalla ──────────────────────────────────────────────── */
-const seq = $('seq'), slots = [0, 1, 2, 3, 4, 5, 6].map(i => $('l' + i));
+const seq = $('seq'), MAX_LATER = 14;
+// l0 anterior · l1 actual · l2 siguiente · l3… los que quepan (se ocultan los que no).
+for (let i = 3; i < 3 + MAX_LATER; i++) { const p = document.createElement('p'); p.className = 'line later'; p.id = 'l' + i; seq.append(p); }
+const slots = Array.from({ length: 3 + MAX_LATER }, (_, i) => $('l' + i));
 let progressValue = 0, progressFrame = 0;
 
 function nextSongTitle() {
@@ -101,6 +104,7 @@ function render() {
   nb.textContent = 'Siguiente canción: ' + upcomingTitle + ' ›';
   nb.classList.toggle('ready', !!app.ended);
   $('pistaBtn').hidden = !app.song?.hasPista;
+  fitLines();
   const all = $('all');
   if (!all.hidden) {
     all.querySelector('.now')?.classList.remove('now');
@@ -815,13 +819,50 @@ function applyView() {
   $('viewBtn').textContent = full ? 'Modo karaoke' : 'Letra completa'; $('viewBtn').setAttribute('aria-pressed', String(full));
   render();
 }
+/* Tamaño de letra con tope según la pantalla (que quepan ~13 letras por
+   renglón y al menos el verso actual y el siguiente), y versos extra según
+   lo que quepa: letra chica = más versos. */
+const stage = $('stage');
+function maxFont() {
+  const w = stage.clientWidth - 2 * parseFloat(getComputedStyle(stage).paddingLeft || 0);
+  const h = stage.clientHeight;
+  if (!w || !h) return 110;
+  return Math.max(24, Math.min(110, Math.floor(w / 7.5), Math.floor(h / 7)));
+}
 function setFont(v) {
-  app.settings.font = v; $('font').value = v; $('fontCfg').value = v; $('fontOut').textContent = v + ' px';
-  document.documentElement.style.setProperty('--size', v + 'px');
+  app.settings.font = v;
+  const max = maxFont(), eff = Math.min(v, max);
+  for (const id of ['font', 'fontCfg']) { $(id).max = String(max); $(id).value = String(eff); }
+  $('fontOut').textContent = eff + ' px' + (v > max ? ' (tope de esta pantalla)' : '');
+  document.documentElement.style.setProperty('--size', eff + 'px');
+  fitLines();
 }
 $('font').oninput = $('fontCfg').oninput = e => { setFont(Number(e.target.value)); saveSettingsSoon(); };
-function applyAhead() { const n = Number(app.settings.ahead ?? 3); slots.slice(3, 5).forEach((el, k) => el.classList.toggle('off', k + 2 > n)); slots[2].classList.toggle('off', n < 1); }
-$('ahead').onchange = () => { app.settings.ahead = Number($('ahead').value); applyAhead(); saveSettings(); };
+let fitFrame = 0;
+function fitLines() {
+  if (fitFrame) return;
+  fitFrame = requestAnimationFrame(() => { fitFrame = 0; fitNow(); });
+}
+function fitNow() {
+  const a = app.settings.ahead, limit = a === 'auto' || a == null ? Infinity : Number(a) + (seq.classList.contains('unsure') ? 2 : 0);
+  // l2 (siguiente) cuenta como 1; l3… como 2, 3…
+  slots.slice(2).forEach((el, k) => el.classList.toggle('off', k + 1 > limit));
+  if (!$('all').hidden || !stage.clientHeight) return;
+  // offsetTop no se afecta por la animación de cambio de verso. Los versos miden desde
+  // #seq (que por will-change es su offsetParent) y #seq desde .stage.
+  const limitY = stage.clientHeight - parseFloat(getComputedStyle(stage).paddingBottom || 0) + 1;
+  // Quita de abajo hacia arriba los que no caben (siempre quedan actual y siguiente).
+  for (let k = slots.length - 1; k >= 3; k--) {
+    const el = slots[k];
+    if (el.classList.contains('off') || !el.textContent) continue;
+    if (seq.offsetTop + el.offsetTop + el.offsetHeight <= limitY) break;
+    el.classList.add('off');
+  }
+}
+function applyAhead() { fitLines(); }
+$('ahead').onchange = () => { const v = $('ahead').value; app.settings.ahead = v === 'auto' ? 'auto' : Number(v); applyAhead(); saveSettings(); };
+new ResizeObserver(() => setFont(app.settings.font)).observe(stage);
+
 /* Pantalla completa: API estándar, la de Safari (webkit) y, si no hay ninguna
    (iPhone), un modo propio que tapa todo con la letra. */
 const fsElement = () => document.fullscreenElement || document.webkitFullscreenElement || null;
@@ -938,7 +979,8 @@ function applySettings() {
   $('engine').value = s.engine; $('lang').value = s.lang; $('key').value = s.key; $('lead').value = s.lead;
   $('order').value = s.order || 'order';
   $('leadOut').textContent = s.lead.toFixed(2).replace('.', ',') + ' s'; $('autoNext').checked = s.autoNext; $('voiceAssist').checked = s.voiceAssist !== false; voiceInfo(); $('keepAudio').checked = s.keepAudio;
-  setFont(s.font); $('ahead').value = String(s.ahead ?? 3); applyAhead();
+  if (s.ahead === 3 && !s.aheadAuto) { s.ahead = 'auto'; s.aheadAuto = true; } // antes 3 era el valor por defecto
+  setFont(s.font); $('ahead').value = String(s.ahead ?? 'auto'); applyAhead();
   engineInfo(); applyView(); updateFollowButton();
 }
 for (let k = -5; k <= 6; k++) if (k) $('key').add(new Option((k > 0 ? '+' : '−') + Math.abs(k) + ' semitono' + (Math.abs(k) > 1 ? 's' : ''), String(k)));

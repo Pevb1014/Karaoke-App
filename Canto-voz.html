@@ -46,10 +46,7 @@
       <p class="line prev" id="l0"></p>
       <p class="line now" id="l1"></p>
       <p class="line next" id="l2"></p>
-      <p class="line later" id="l3"></p>
-      <p class="line later" id="l4"></p>
-      <p class="line later extra" id="l5"></p>
-      <p class="line later extra" id="l6"></p>
+      <!-- l3… se crean desde app.js: tantos como quepan en la pantalla -->
     </div>
     <ol class="all" id="all" hidden></ol>
   </div>
@@ -62,7 +59,7 @@
     <button id="pistaBtn" hidden title="Reproduce la pista sin voz y la letra la sigue (sin banda)">▶ Pista</button>
     <button id="viewBtn" aria-pressed="false">Letra completa</button>
     <button id="fullBtn">Pantalla completa</button>
-    <label class="size">Texto <input type="range" id="font" min="20" max="110"></label>
+    <label class="size">Texto <input type="range" id="font" min="18" max="110"></label>
   </div>
   <div class="foot"><span id="count"></span><div class="progress"><span id="bar"></span></div><span class="meter" id="micMeter" hidden title="Nivel del micrófono"><i id="micLevel"></i></span><span id="modeBadge"></span></div>
 </section>
@@ -179,9 +176,10 @@
     </details>
 
     <details class="card"><summary>Pantalla</summary>
-      <div class="field"><label for="fontCfg">Tamaño de la letra: <output id="fontOut"></output></label><input type="range" id="fontCfg" min="20" max="110"></div>
+      <div class="field"><label for="fontCfg">Tamaño de la letra: <output id="fontOut"></output></label><input type="range" id="fontCfg" min="18" max="110"></div>
       <div class="field"><label for="ahead">Versos que se ven después del actual</label>
-        <select id="ahead"><option value="1">1</option><option value="2">2</option><option value="3">3 (recomendado)</option></select></div>
+        <select id="ahead"><option value="auto">Automático: los que quepan (recomendado)</option><option value="1">Máximo 1</option><option value="2">Máximo 2</option><option value="3">Máximo 3</option></select></div>
+      <p class="note">Con la letra más chica se ven más versos. El tamaño máximo depende de la pantalla, para que cada renglón tenga varias palabras.</p>
     </details>
 
     <details class="card" id="offlineCard"><summary>Descargas y uso sin Internet</summary>
