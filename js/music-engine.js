@@ -264,19 +264,19 @@ export class Follower {
 
 /**
  * Seguidor «en orden» (modo karaoke). Mismo modelo que `Follower`, pero:
- *  - solo considera una ventana cercana a donde va (2 s atrás, 5 s adelante),
+ *  - solo considera una ventana cercana a donde va (3 s atrás, 5 s adelante),
  *    así un coro idéntico más adelante o atrás no lo puede confundir;
  *  - nunca salta lejos;
  *  - si la armonía no es clara, sigue avanzando al ritmo que llevaba (como un
  *    karaoke) en vez de congelarse; solo se detiene tras ~2,5 s sin música
  *    (la banda paró).
  */
-const SEQ = { beta: 9, stay: 0.25, step: 0.5, skip: 0.25, jump: 0, back: 16, ahead: 40, hold: 20, minStrength: 0, forget: 0.998, keySwitch: 10, startFrames: 8, pauseStrength: 0 };
+const SEQ = { beta: 9, stay: 0.25, step: 0.5, skip: 0.25, jump: 0, back: 24, ahead: 40, hold: 20, minStrength: 0, forget: 0.998, keySwitch: 10, startFrames: 8, pauseStrength: 0, resumeFrames: 2, pauseLevel: 0.6, hushLevel: 0.4 };
 export class SeqFollower extends Follower {
   constructor(ref, opts = {}) { super(ref, { ...SEQ, ...opts }); }
   seek(seconds = 0, spread = 2) {
     const r = super.seek(seconds, spread);
-    this.centers = this.shifts.map(() => r.frame); this.nullRun = 0; this.strongRun = 0; this.snap = null; this.started = 0; this.startSnap = null;
+    this.centers = this.shifts.map(() => r.frame); this.nullRun = 0; this.strongRun = 0; this.snap = null; this.started = 0; this.startSnap = null; this.paused = false;
     this.shifts.forEach((_, s) => this.window(s));
     this.last = { ...this.last, locked: true };
     return this.last;
@@ -297,17 +297,38 @@ export class SeqFollower extends Follower {
     for (let j = 0; j < M; j++) { run += a[j] - (j > 2 * w ? a[j - 2 * w - 1] : 0); if (run > mass) { mass = run; best = j - w; } }
     return Math.max(0, best);
   }
-  /** @param {Float32Array|null} obs  @param {boolean} quiet sin sonido (no solo sin armonía) */
-  push(obs, quiet = false) {
+  /**
+   * @param {Float32Array|null} obs
+   * @param {boolean} quiet sin sonido (no solo sin armonía)
+   * @param {number} [rms] volumen del cuadro: con él, una pausa exige además
+   *   que el volumen baje (una intro de percusión no es una pausa)
+   */
+  push(obs, quiet = false, rms) {
     const o = this.o;
     const weak = quiet || !obs || (obs.strength ?? 1) < o.minStrength;
+    // Volumen típico de la música: promedio lento de todo lo que suena
+    // mientras no hay pausa (ni el comienzo de una).
+    if (rms != null && !this.paused && this.nullRun <= 3 && !quiet && rms > 0.003) this.level = this.level ? 0.995 * this.level + 0.005 * rms : rms;
+    // Sin volumen de referencia todavía (al arrancar), solo el silencio casi
+    // total cuenta como pausa.
+    const softer = rms == null || (this.level ? rms < o.pauseLevel * this.level : rms < 0.01);
     // Para decidir si la banda paró cuenta también la armonía débil (ruido de
     // gente, aplausos), aunque esos cuadros sí se usan para ubicarse.
-    const faint = weak || (obs.strength ?? 1) < o.pauseStrength;
+    // Muy por debajo del volumen de la música: pausa aunque se cuele algo de
+    // armonía (ruido, gente hablando).
+    const hushed = rms != null && this.level && rms < o.hushLevel * this.level;
+    const faint = hushed || ((weak || (obs.strength ?? 1) < o.pauseStrength) && (quiet || softer));
     // Al empezar un tramo sin armonía se guarda dónde iba: si resulta ser una
     // pausa de la banda, se vuelve a ese punto en vez de haber seguido de largo.
     // Un cuadro suelto con armonía (ruido, una voz) no borra el punto
     // guardado: hacen falta 3 seguidos para darlo por música de nuevo.
+    // En pausa: hacen falta `resumeFrames` cuadros seguidos con música para
+    // retomar; un cuadro suelto (ruido, alguien que habla) no mueve la letra.
+    if (this.paused) {
+      if (faint) this.strongRun = 0; else this.strongRun++;
+      if (this.strongRun < o.resumeFrames) { this.silence++; this.last = { ...this.last, silent: true }; return this.last; }
+      this.paused = false; this.nullRun = 0; this.snap = null;
+    }
     if (faint) { if (!this.nullRun && !(this.strongRun < 3 && this.snap)) this.snap = { alpha: this.alpha.map(a => a.slice()), centers: this.centers.slice(), last: this.last }; this.nullRun++; this.strongRun = 0; }
     else { this.nullRun = 0; if (++this.strongRun >= 3) this.snap = null; }
     // Arranque: hasta oír ~1 s de música se avanza «a prueba»; si era ruido
@@ -323,6 +344,7 @@ export class SeqFollower extends Follower {
       if (weak) { this.last = { ...this.last, silent: true, waiting: true }; return this.last; }
     } else this.startSnap = null;
     if (this.nullRun > o.hold) {
+      this.paused = true; this.strongRun = 0;
       if (this.snap) {
         this.snap.alpha.forEach((a, s) => this.alpha[s].set(a));
         this.centers = this.snap.centers; this.shifts.forEach((_, s) => this.window(s));

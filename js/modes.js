@@ -31,7 +31,7 @@ export class MusicMode {
     this.ordered = opts.order !== 'free';
     this.follower = new (this.ordered ? SeqFollower : Follower)(unpack(s.fingerprint), {
       autoKey: opts.key === 'auto', shift: opts.key === 'auto' ? 0 : ((Number(opts.key) % 12) + 12) % 12,
-      startSeconds: startIndex > 0 ? marks[startIndex] : 0, startSpread: startIndex > 0 ? 1.5 : 4,
+      startSeconds: startIndex > 0 ? marks[startIndex] : 0, startSpread: startIndex > 0 ? 1.5 : (this.ordered ? 1 : 4),
     });
     this.cursor = new (this.ordered ? SeqCursor : VerseCursor)(marks, { lead: opts.lead });
     this.cursor.set(startIndex);
@@ -56,7 +56,10 @@ export class MusicMode {
     this.app.level?.(Math.sqrt(e / b.length));
     if (!this.follower) return;
     const quiet = Math.sqrt(e / b.length) < 0.0015;
-    const est = this.follower.push(this.sm.push(this.fx.compute(this.ring)), quiet);
+    // Volumen de la ventana analizada: distingue una pausa de la banda (baja
+    // el volumen) de un pasaje sin acordes claros (percusión, saludos).
+    let er = 0; for (let i = 0; i < N; i++) er += this.ring[i] * this.ring[i];
+    const est = this.follower.push(this.sm.push(this.fx.compute(this.ring)), quiet, Math.sqrt(er / N));
     const v = this.cursor.update(est);
     if (v != null) this.app.follow(v, { source: 'music' });
     if (est.locked && !est.silent) {

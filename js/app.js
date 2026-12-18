@@ -738,7 +738,8 @@ $('testRun').onclick = async () => {
     let locked = 0, cpu = 0, est;
     for (let i = 0; i < total; i++) {
       buf.set(samples.subarray(i * HOP, i * HOP + N));
-      const t0 = performance.now(); est = f.push(sm.push(fx.compute(buf))); cpu += performance.now() - t0;
+      let er = 0; for (let k = 0; k < N; k++) er += buf[k] * buf[k];
+      const t0 = performance.now(); est = f.push(sm.push(fx.compute(buf)), false, Math.sqrt(er / N)); cpu += performance.now() - t0;
       if (est.locked && !est.silent) locked++;
       if (i % 300 === 0) { $('match').textContent = 'Analizando · ' + Math.round(i / total * 100) + '%'; await new Promise(r => setTimeout(r, 0)); }
     }

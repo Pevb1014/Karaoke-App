@@ -62,20 +62,23 @@ El avance manual siempre funciona: flechas, Re Pág / Av Pág (pedales Bluetooth
 `js/music-engine.js`, sin dependencias:
 
 - Cada 128 ms se calcula un vector de 24 valores: las 12 notas (cromagrama) de todo el espectro y de los graves, con compresión logarítmica y sin el componente plano (ruido).
-- **En orden** (`SeqFollower`, por defecto): un modelo oculto de Markov que solo mira una ventana cercana a donde va (2 s atrás, 5 s adelante). En cada cuadro la posición se queda o avanza 1 o 2 cuadros (tempo de 0× a 2×); nunca salta lejos, así un coro idéntico más adelante no lo confunde. Si la armonía no es clara sigue avanzando a ritmo (como un karaoke) en vez de congelarse; si pasan ~2,5 s sin música, entiende que la banda paró y vuelve al punto donde paró. No arranca hasta oír ~1 s de música. `SeqCursor` muestra los versos en orden, de a uno, y nunca retrocede solo (para eso están ← →).
+- **En orden** (`SeqFollower`, por defecto): un modelo oculto de Markov que solo mira una ventana cercana a donde va (3 s atrás, 5 s adelante). En cada cuadro la posición se queda o avanza 1 o 2 cuadros (tempo de 0× a 2×); nunca salta lejos, así un coro idéntico más adelante no lo confunde. Si la armonía no es clara sigue avanzando a ritmo (como un karaoke) en vez de congelarse; si pasan ~2,5 s sin música, entiende que la banda paró y vuelve al punto donde paró. No arranca hasta oír ~1 s de música. `SeqCursor` muestra los versos en orden, de a uno, y nunca retrocede solo (para eso están ← →).
 - **Libre** (`Follower`): el mismo modelo sobre **toda** la grabación, con una probabilidad muy baja de saltar a cualquier punto: encuentra a la banda si repite o se salta una parte, pero en canciones con secciones que suenan igual (vallenato, coros repetidos) puede saltar a la copia equivocada.
 - Se ejecutan 12 modelos en paralelo, uno por transposición, y se elige el tono que mejor explica lo escuchado (memoria larga: la banda no suele cambiar de tono).
 - `VerseCursor` (modo libre) adelanta un poco el verso (configurable), avanza al instante y pide confirmación para los saltos grandes; mientras duda, la pantalla muestra dos versos más.
 
-Medido con 20 canciones reales en español (JamendoLyrics) tocadas «en vivo» de forma simulada (eco de sala, filtro de micrófono de celular, ruido), porcentaje del tiempo con el verso correcto en pantalla:
+Medido con canciones reales tocadas «en vivo» de forma simulada (eco de sala, filtro de micrófono de celular, ruido de gente durante las pausas al 30 % del volumen de la música). Porcentaje del tiempo con el verso correcto en pantalla, modo en orden:
 
-| Caso | En orden | Libre | Antes |
+| Caso | 8 vallenatos del repertorio | 20 canciones en español (JamendoLyrics) | Antes |
 |---|---|---|---|
-| Igual que la grabación | 98 % | 59 % | 42 % |
-| Tempo que cambia cada 20 s (0,88×–1,12×) | 98 % | 58 % | 44 % |
-| La banda para 8 s a mitad | 95 % | 57 % | — |
-| Otro tono (+2 semitonos) y tempo variable | 86 % | — | 29 % |
-| Repiten 4 versos / se saltan 4 versos | 60 % / 46 % (sin corregir; se corrige con ← →) | 57 % / 56 % | 42 % / 42 % |
+| Igual que la grabación | 99,6 % | 98,9 % | 42 % |
+| Tempo que cambia cada 20 s (0,88×–1,12×) | 98,7 % | 99,3 % | 44 % |
+| La banda para 8 s a mitad | 99,6 % | 99,1 % | — |
+| Arrancan 10 s después de pulsar Escuchar | 99,6 % | 93,9 % | — |
+| Otro tono (+2 semitonos) y tempo variable | 98,6 % | 86,3 % | 29 % |
+| Repiten 4 versos / se saltan 4 versos (sin corregir) | 75 % / 52 % | — | 42 % / 42 % |
+
+Las pausas se reconocen por dos señales juntas: no hay armonía **y** baja el volumen frente al de la música (así una intro de percusión o un saludo hablado no se toman por pausa). Al confirmarse (~2,5 s) la letra vuelve al punto donde paró la música y espera; retoma con ~0,3 s de música.
 
 Costo: ~0,1 ms por cuadro en orden y ~0,5 ms en libre, en un computador.
 
