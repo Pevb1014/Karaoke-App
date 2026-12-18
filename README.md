@@ -14,7 +14,19 @@ App web (PWA) que muestra la letra de una canción y la va avanzando sola mientr
 3. Si LRCLIB no tiene los tiempos: en **Tiempos de los versos** pulsa **✨ Sacar tiempos del audio**. La app escucha el MP3, ubica cada verso y revisa la letra (ver abajo). Si no hay letra, escribe un borrador con lo que entendió, ya con tiempos. También se pueden marcar a mano: reproduce el audio y pulsa **Marcar** (o la tecla M) al comenzar cada verso.
 4. Pulsa **🎤 Escuchar**. La app no reproduce nada: sigue lo que capta el micrófono (la banda, quien canta o ambos). La barrita junto al número de verso muestra el nivel del micrófono.
 
-Para armar un repertorio: **Repertorio → Agregar MP3…** acepta varios archivos a la vez. Con «Pasar sola a la siguiente canción», al terminar una canción carga la siguiente y sigue escuchando.
+Para armar un repertorio: **Repertorio → Agregar MP3…** acepta varios archivos a la vez. Entre canciones se pasa **con botón**: al final de cada una aparece **Siguiente canción: …** (también la flecha › de arriba, Ctrl + →, o un pedal). Si se prefiere, «Pasar sola a la siguiente canción» la carga sola al terminar (apagado por defecto).
+
+## Plan B: PowerPoint
+
+**Repertorio → Exportar a PowerPoint** descarga un `.pptx` con todo el repertorio, en orden:
+
+- Una diapositiva por verso: el verso actual en grande y el siguiente más pequeño.
+- Cada canción empieza con una portada que **espera un clic** (pulsarlo cuando arranca la banda).
+- Si la canción tiene tiempos de versos, los versos **pasan solos** al ritmo de la grabación; un clic (o un control remoto) adelanta y ← retrocede.
+- El último verso de cada canción espera un clic: no pasa sola a la siguiente canción.
+- Las canciones sin tiempos avanzan solo con clic.
+
+PowerPoint no escucha: sigue el tempo de la grabación. Si la banda va más rápido o más lento, alguien corrige con el clic. Se genera en el dispositivo, sin Internet. Probado con LibreOffice; Google Slides no respeta los tiempos automáticos (allí solo avanza con clic).
 
 ## Usar sin Internet
 
@@ -37,7 +49,7 @@ Sin Internet funcionan: abrir la app, canciones y repertorios, 🎤 Escuchar ins
 
 | Modo | Internet | Reacción | Notas |
 |---|---|---|---|
-| **🎤 Escuchar instrumentos y voz** (recomendado) | No | ~0,3 s | Compara la armonía que capta el micrófono con la huella del audio de referencia. Sigue a la banda aunque acelere o frene dentro de la canción (probado de 0,8× a 1,2×), toque en otro tono, pare, repita o salte partes. |
+| **🎤 Escuchar instrumentos y voz** (recomendado) | No | ~0,3 s | Compara la armonía que capta el micrófono con la huella del audio de referencia. Por defecto **en orden**: la letra solo avanza, verso por verso, al ritmo de la banda (acelere, frene, pare o toque en otro tono). Opción **libre**: busca en toda la canción (repeticiones y saltos), pero se confunde con partes que suenan igual. |
 | ▶ Ensayo con audio | No | Inmediata | No usa el micrófono: reproduce el audio guardado y la letra va con él. Solo para ensayar. |
 | Voz · navegador | Sí | ~0,5–1 s | Web Speech API (Chrome envía el audio a Google). Mejor sin música fuerte. |
 | Voz · Whisper local | Solo la 1.ª vez (~40 MB) | 1–2 s | Corre en el dispositivo. |
@@ -50,13 +62,22 @@ El avance manual siempre funciona: flechas, Re Pág / Av Pág (pedales Bluetooth
 `js/music-engine.js`, sin dependencias:
 
 - Cada 128 ms se calcula un vector de 24 valores: las 12 notas (cromagrama) de todo el espectro y de los graves, con compresión logarítmica y sin el componente plano (ruido).
-- Un modelo oculto de Markov recorre **toda** la grabación de referencia: en cada cuadro la posición se queda, avanza 1 o 2 cuadros (tempo de 0× a 2×) o salta a cualquier punto con probabilidad muy baja. Así sigue de forma continua y también encuentra a la banda si repite un coro o se salta una parte.
-- Se ejecutan 12 modelos en paralelo, uno por transposición, y se elige el tono que mejor explica lo escuchado.
-- Si no hay contenido armónico claro (silencio, aplausos, voz hablada), la posición se mantiene.
-- `VerseCursor` convierte la posición en el verso a mostrar: lo adelanta un poco (configurable) para que se alcance a leer, avanza al instante y pide confirmación para los saltos grandes.
-- Mientras duda (buscando la posición, tras una pausa o un salto), la pantalla muestra dos versos más y enmarca el que cree actual, para que nadie se quede sin letra mientras se reacomoda.
+- **En orden** (`SeqFollower`, por defecto): un modelo oculto de Markov que solo mira una ventana cercana a donde va (2 s atrás, 5 s adelante). En cada cuadro la posición se queda o avanza 1 o 2 cuadros (tempo de 0× a 2×); nunca salta lejos, así un coro idéntico más adelante no lo confunde. Si la armonía no es clara sigue avanzando a ritmo (como un karaoke) en vez de congelarse; si pasan ~2,5 s sin música, entiende que la banda paró y vuelve al punto donde paró. No arranca hasta oír ~1 s de música. `SeqCursor` muestra los versos en orden, de a uno, y nunca retrocede solo (para eso están ← →).
+- **Libre** (`Follower`): el mismo modelo sobre **toda** la grabación, con una probabilidad muy baja de saltar a cualquier punto: encuentra a la banda si repite o se salta una parte, pero en canciones con secciones que suenan igual (vallenato, coros repetidos) puede saltar a la copia equivocada.
+- Se ejecutan 12 modelos en paralelo, uno por transposición, y se elige el tono que mejor explica lo escuchado (memoria larga: la banda no suele cambiar de tono).
+- `VerseCursor` (modo libre) adelanta un poco el verso (configurable), avanza al instante y pide confirmación para los saltos grandes; mientras duda, la pantalla muestra dos versos más.
 
-Costo: ~0,5 ms por cuadro en un computador.
+Medido con 20 canciones reales en español (JamendoLyrics) tocadas «en vivo» de forma simulada (eco de sala, filtro de micrófono de celular, ruido), porcentaje del tiempo con el verso correcto en pantalla:
+
+| Caso | En orden | Libre | Antes |
+|---|---|---|---|
+| Igual que la grabación | 98 % | 59 % | 42 % |
+| Tempo que cambia cada 20 s (0,88×–1,12×) | 98 % | 58 % | 44 % |
+| La banda para 8 s a mitad | 95 % | 57 % | — |
+| Otro tono (+2 semitonos) y tempo variable | 86 % | — | 29 % |
+| Repiten 4 versos / se saltan 4 versos | 60 % / 46 % (sin corregir; se corrige con ← →) | 57 % / 56 % | 42 % / 42 % |
+
+Costo: ~0,1 ms por cuadro en orden y ~0,5 ms en libre, en un computador.
 
 ## Sacar los tiempos del audio (y revisar la letra)
 
@@ -95,9 +116,10 @@ js/text-match.js      coincidencia de texto reconocido con los versos
 js/phones.js          coincidencia fonética
 js/migrate.js         importa los datos de la versión anterior
 js/align.js           tiempos de los versos desde el audio + revisión de la letra
+js/pptx.js            exportar el repertorio a PowerPoint (OOXML + ZIP propios)
 asr-worker.js         Whisper / fonético / alineación en un worker (nombre: whisper|phones|align|align-precise)
 sw.js                 funcionamiento sin Internet
-tests/                pruebas: motor musical (canciones sintéticas) y alineación (transcripción real de Whisper)
+tests/                pruebas: motor musical (canciones sintéticas), alineación (transcripción real de Whisper) y PowerPoint
 ```
 
 ## Pruebas

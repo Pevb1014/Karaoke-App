@@ -3,13 +3,13 @@
      en segundo plano cuando hay red (la versión nueva se usa al reabrir).
    - Librería y modelos de voz local: se guardan la primera vez que se usan.
    Cambia VERSION al publicar cambios en la lista de archivos. */
-const VERSION = 'v11';
+const VERSION = 'v12';
 const SHELL = 'canto-shell-' + VERSION, RUNTIME = 'canto-runtime-v1';
 const root = new URL(self.registration.scope);
 const FILES = [
   'Canto-voz.html', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'asr-worker.js',
   'css/app.css', 'js/app.js', 'js/modes.js', 'js/music-engine.js', 'js/capture.js', 'js/capture-worklet.js',
-  'js/store.js', 'js/lrclib.js', 'js/id3.js', 'js/text-match.js', 'js/phones.js', 'js/migrate.js', 'js/align.js',
+  'js/store.js', 'js/lrclib.js', 'js/id3.js', 'js/text-match.js', 'js/phones.js', 'js/migrate.js', 'js/align.js', 'js/pptx.js',
 ];
 const url = p => new URL(p, root).href;
 

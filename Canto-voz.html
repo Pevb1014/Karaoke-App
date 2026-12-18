@@ -71,6 +71,9 @@
     <p class="note" id="engineInfo"></p>
     <div class="field" data-for="music"><label for="key">Tono de la banda</label>
       <select id="key"><option value="auto">Detectar solo</option><option value="0">Igual que la grabación</option></select></div>
+    <div class="field" data-for="music"><label for="order">Cómo avanza la letra</label>
+      <select id="order"><option value="order">En orden: solo hacia adelante, al ritmo de la banda (recomendado)</option><option value="free">Libre: busca en toda la canción (sigue repeticiones y saltos)</option></select></div>
+    <p class="note" data-for="music" id="orderInfo"></p>
     <div class="field" data-for="music track"><label for="lead">Anticipación del verso: <output id="leadOut"></output></label>
       <input type="range" id="lead" min="0" max="1.5" step="0.05"></div>
     <label class="check"><input type="checkbox" id="autoNext"> Pasar sola a la siguiente canción del repertorio</label>
@@ -113,6 +116,7 @@
     <ol class="all" id="all" hidden></ol>
   </div>
   <div id="message" class="message" role="status" hidden></div>
+  <button id="nextSongBtn" class="nextSong" hidden>Siguiente canción ›</button>
   <div class="toolbar">
     <button id="prev" aria-label="Verso anterior">←</button>
     <button id="follow" class="primary">🎤 Escuchar</button>
@@ -146,6 +150,8 @@
       <ul id="searchList" class="list"></ul>
     </section>
     <p id="repStatus" class="note" aria-live="polite"></p>
+    <div class="row"><button id="exportPptx" class="primary" title="Plan B: una diapositiva por verso">Exportar a PowerPoint</button></div>
+    <p class="note">PowerPoint de respaldo: una diapositiva por verso. Cada canción espera un clic para empezar; si tiene tiempos, los versos pasan solos al ritmo de la grabación (un clic adelanta, ← retrocede) y el último verso espera un clic. PowerPoint no escucha: si la banda va distinto, corrige con el clic.</p>
     <div class="row"><button id="exportRep">Exportar repertorio</button><button id="importRep">Importar</button><input type="file" id="importFile" accept=".json,application/json" hidden></div>
   </div>
 </dialog>

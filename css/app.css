@@ -84,6 +84,8 @@ audio { width: 100%; }
 .all li.now { color: #11150b; background: var(--accent); }
 .message { flex: none; margin: 4px 10px; padding: 8px 12px; background: #242b37; border-radius: 9px; font-size: 14px; max-height: 20vh; overflow: auto; }
 .message.warn { background: #432c22; color: #ffdfbc; }
+.nextSong { flex: none; margin: 4px 10px; padding: 12px 16px; font-size: 18px; font-weight: 700; border-radius: 12px; border: 1px solid var(--accent); background: transparent; color: var(--accent); }
+.nextSong.ready { background: var(--accent); color: #101119; }
 .toolbar { flex: none; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 10px; border-top: 1px solid var(--border); }
 .toolbar #follow { min-width: 130px; }
 .toolbar .size { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; margin-left: auto; min-width: 160px; }
@@ -134,7 +136,7 @@ body.panel-closed aside { display: none; }
   body.panel-open .stageArea { display: none; }
   .repnav { grid-column: 1; }
   .stage { grid-column: 1; grid-row: 2; padding: 6px 12px; }
-  .message { grid-column: 1; grid-row: 3; }
+  .message, .nextSong { grid-column: 1; grid-row: 3; }
   .foot { grid-column: 1; grid-row: 4; }
   .toolbar { grid-column: 2; grid-row: 1 / 5; display: flex; flex-direction: column; align-items: stretch; border-top: 0; border-left: 1px solid var(--border); overflow: auto; }
   .toolbar .size { min-width: 0; margin: 0; flex-direction: column; }

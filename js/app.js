@@ -4,13 +4,14 @@
 import * as store from './store.js';
 import * as lrclib from './lrclib.js';
 import { readTags } from './id3.js';
-import { analyze, pack, unpack, toBase64, fromBase64, FeatureExtractor, Smoother, Follower, N, HOP, HOP_S, SR } from './music-engine.js';
+import { analyze, pack, unpack, toBase64, fromBase64, FeatureExtractor, Smoother, Follower, SeqFollower, N, HOP, HOP_S, SR } from './music-engine.js';
 import { words, canonical, sameLines } from './text-match.js';
 import { spanishPhones } from './phones.js';
 import { MicCapture } from './capture.js';
 import { MusicMode, TrackMode, BrowserVoiceMode, LocalVoiceMode, matchText, matchPhones } from './modes.js';
 import { migrateLegacy } from './migrate.js';
 import { alignLyrics } from './align.js';
+import { buildPptx } from './pptx.js';
 
 const $ = id => document.getElementById(id);
 const uid = () => Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 9);
@@ -21,7 +22,7 @@ const DEMO = {
   title: 'Prueba de seguimiento', artist: '',
   lyrics: 'Comienza un nuevo día\nEl cielo empieza a brillar\nCaminamos todos juntos\nNada nos puede parar\nCantamos con alegría\nLa música nos hace volar\nSeguimos nuestro camino\nHasta volver a empezar',
 };
-const DEFAULT_SETTINGS = { engine: 'music', lang: 'es-CO', key: 'auto', lead: 0.45, autoNext: true, font: innerWidth < 500 ? 28 : innerWidth < 960 ? 34 : 44, keepAudio: true, view: 'karaoke' };
+const DEFAULT_SETTINGS = { engine: 'music', lang: 'es-CO', key: 'auto', order: 'order', lead: 0.45, autoNext: false, font: innerWidth < 500 ? 28 : innerWidth < 960 ? 34 : 44, keepAudio: true, view: 'karaoke' };
 
 /* ── Estado ─────────────────────────────────────────────────────────── */
 const app = {
@@ -88,6 +89,11 @@ function render() {
   $('count').textContent = lines.length ? 'Verso ' + (index + 1) + ' de ' + lines.length : '';
   $('bar').style.width = lines.length ? ((index + 1) / lines.length * 100) + '%' : '0';
   $('prev').disabled = index <= 0; $('next').disabled = index >= lines.length - 1;
+  // Botón grande para pasar a la siguiente canción: aparece al final.
+  const nb = $('nextSongBtn'), upcomingTitle = nextSongTitle();
+  nb.hidden = !upcomingTitle || !(app.ended || (lines.length && index >= lines.length - 2));
+  nb.textContent = 'Siguiente canción: ' + upcomingTitle + ' ›';
+  nb.classList.toggle('ready', !!app.ended);
   const all = $('all');
   if (!all.hidden) {
     all.querySelector('.now')?.classList.remove('now');
@@ -134,7 +140,7 @@ async function loadSong(song, { index = 0 } = {}) {
     $('autoReport').hidden = true; note('autoStatus', AUTO_INFO); aligning?.cancel();
     store.kv.get(CKPT, null).then(c => { if (c?.songId === song.id && app.song?.id === song.id && !aligning) note('autoStatus', '«Sacar tiempos» quedó a medias (¿se suspendió el celular?). Púlsalo para continuar donde iba.'); }).catch(() => {});
   }
-  app.song = song;
+  app.song = song; app.ended = false;
   setLines(song.lyrics);
   app.index = Math.max(0, Math.min(app.lines.length - 1, index));
   app.markDraft = app.hasMarks() ? song.marks.slice() : [];
@@ -606,7 +612,7 @@ const modes = {
   whisper: new LocalVoiceMode(app, 'whisper'), phones: new LocalVoiceMode(app, 'phones'),
 };
 const ENGINE_INFO = {
-  music: 'No reproduce nada: escucha con el micrófono lo que suena (instrumentos y voz) y lo compara con la huella del audio de referencia. Sigue a la banda aunque acelere o frene, pare, repita una parte o toque en otro tono. Responde en ~0,3 s, sin Internet.',
+  music: 'No reproduce nada: escucha con el micrófono lo que suena (instrumentos y voz) y lo compara con la huella del audio de referencia. Sigue a la banda aunque acelere, frene, pare o toque en otro tono. Sin Internet.',
   track: 'Solo para ensayar: reproduce el audio guardado y la letra va con él. No usa el micrófono. Para tocar en vivo elige «Escuchar instrumentos y voz».',
   voice: 'Reconoce la voz con el servicio del navegador (Chrome lo envía a Internet). Funciona mejor sin música fuerte.',
   whisper: 'Reconocimiento de voz en este dispositivo. Descarga única (~40 MB); luego funciona sin Internet. Tarda 1–2 s en reaccionar.',
@@ -615,6 +621,9 @@ const ENGINE_INFO = {
 function engineInfo() {
   const e = app.settings.engine;
   $('engineInfo').textContent = ENGINE_INFO[e];
+  $('orderInfo').textContent = app.settings.order === 'free'
+    ? 'Libre: puede seguir si repiten o se saltan una parte, pero en canciones con partes que suenan igual (vallenato, coros repetidos) puede confundirse.'
+    : 'En orden: la letra pasa verso por verso y la música solo marca el ritmo; no la confunden las partes que suenan igual. Si repiten o se saltan algo, corrige con ← →. Pulsa 🎤 Escuchar justo antes de que arranque la banda.';
   document.querySelectorAll('[data-for]').forEach(el => { el.hidden = !el.dataset.for.split(' ').includes(e); });
   $('modeBadge').textContent = { music: 'Micrófono: música', voice: 'Micrófono: voz', whisper: 'Micrófono: voz', phones: 'Micrófono: voz', track: 'Ensayo con audio' }[e];
 }
@@ -673,11 +682,15 @@ function fail(code, detail = '') {
 }
 async function songEnded() {
   const set = activeSet(), i = set ? set.songIds.indexOf(app.song.id) : -1;
-  if (app.settings.autoNext && i >= 0 && i < set.songIds.length - 1) {
+  const hasNext = i >= 0 && i < set.songIds.length - 1;
+  if (app.settings.autoNext && hasNext) {
     say('Fin de la canción · pasando a la siguiente…');
     await openSongById(set.songIds[i + 1]);
-  } else if (app.settings.engine === 'track') { stopFollowing(); say('Fin de la canción.'); }
-  else say('Fin de la canción.');
+    return;
+  }
+  if (app.settings.engine === 'track') stopFollowing();
+  app.ended = true; render();
+  say(hasNext ? 'Fin de la canción. Cuando estén listos, pulsa «Siguiente canción».' : 'Fin de la canción.');
 }
 
 // Coincidencias de los modos de voz
@@ -720,7 +733,7 @@ $('testRun').onclick = async () => {
   try {
     $('match').textContent = 'Leyendo…';
     const { samples } = await decode16k(file);
-    const fx = new FeatureExtractor(), sm = new Smoother(), f = new Follower(unpack(app.song.fingerprint), { autoKey: app.settings.key === 'auto' });
+    const fx = new FeatureExtractor(), sm = new Smoother(), f = new (app.settings.order === 'free' ? Follower : SeqFollower)(unpack(app.song.fingerprint), { autoKey: app.settings.key === 'auto' });
     const buf = new Float32Array(N), total = Math.floor((samples.length - N) / HOP);
     let locked = 0, cpu = 0, est;
     for (let i = 0; i < total; i++) {
@@ -814,6 +827,7 @@ function saveSettingsSoon() { clearTimeout(settingsTimer); settingsTimer = setTi
 function applySettings() {
   const s = app.settings;
   $('engine').value = s.engine; $('lang').value = s.lang; $('key').value = s.key; $('lead').value = s.lead;
+  $('order').value = s.order || 'order';
   $('leadOut').textContent = s.lead.toFixed(2).replace('.', ',') + ' s'; $('autoNext').checked = s.autoNext; $('keepAudio').checked = s.keepAudio;
   $('font').value = s.font; document.documentElement.style.setProperty('--size', s.font + 'px');
   engineInfo(); applyView(); updateFollowButton();
@@ -823,6 +837,7 @@ $('engine').onchange = () => { stopFollowing(); app.settings.engine = $('engine'
 $('lang').onchange = () => { if (app.mode?.running) stopFollowing(); app.settings.lang = $('lang').value; saveSettings(); };
 $('key').onchange = () => { app.settings.key = $('key').value; saveSettings(); if (app.mode === modes.music) app.mode.build(app.index); };
 $('lead').oninput = () => { app.settings.lead = Number($('lead').value); $('leadOut').textContent = app.settings.lead.toFixed(2).replace('.', ',') + ' s'; if (app.mode?.cursor) app.mode.cursor.lead = app.settings.lead; saveSettingsSoon(); };
+$('order').onchange = () => { app.settings.order = $('order').value; engineInfo(); saveSettings(); if (app.mode === modes.music && app.mode.running) app.mode.build(app.index); };
 $('autoNext').onchange = () => { app.settings.autoNext = $('autoNext').checked; saveSettings(); };
 
 /* ── Repertorios y biblioteca ───────────────────────────────────────── */
@@ -845,6 +860,7 @@ function navigateSong(delta) {
 }
 $('songPrev').onclick = () => navigateSong(-1);
 $('songNext').onclick = () => navigateSong(1);
+$('nextSongBtn').onclick = () => { say(''); navigateSong(1); };
 $('openRep').onclick = () => { renderDialog(); note('repStatus', ''); $('repDialog').showModal(); };
 $('closeRep').onclick = () => $('repDialog').close();
 
@@ -952,6 +968,21 @@ async function addFound(s) {
   note('repStatus', 'Agregada «' + s.title + '»' + (s.marks ? ' con tiempos.' : '.') + ' Carga su MP3 para seguir a la banda en vivo.', 'ok');
 }
 // Exportar / importar (incluye tiempos y huella; el audio no, por tamaño).
+// Plan B: el repertorio como PowerPoint (una diapositiva por verso).
+$('exportPptx').onclick = () => {
+  const set = activeSet(), byId = new Map(app.library.map(s => [s.id, s]));
+  const songs = set.songIds.map(id => byId.get(id)).filter(Boolean).map(s => {
+    const lines = canonical(s.lyrics).split('\n').filter(Boolean);
+    return { title: s.title, artist: s.artist || '', lines, marks: s.marks?.length === lines.length ? s.marks : null };
+  }).filter(s => s.lines.length);
+  if (!songs.length) { note('repStatus', 'El repertorio no tiene canciones con letra.', 'error'); return; }
+  const r = buildPptx(songs, { name: set.name, lead: app.settings.lead });
+  const blob = new Blob([r.bytes], { type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' }), a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = (set.name.replace(/[^\p{L}\p{N} _-]/gu, '_') || 'repertorio') + '.pptx'; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  const untimed = songs.length - r.timed;
+  note('repStatus', `PowerPoint listo: ${songs.length} canciones, ${r.slides} diapositivas.` + (untimed ? ` ${untimed} sin tiempos de versos: esas avanzan solo con clic.` : ' Todas avanzan solas con los tiempos.'), 'ok');
+};
 $('exportRep').onclick = () => {
   const set = activeSet(), byId = new Map(app.library.map(s => [s.id, s]));
   const data = {
@@ -1090,6 +1121,8 @@ async function init() {
     ]);
     app.settings = { ...DEFAULT_SETTINGS, ...(legacy?.settings || {}), ...(settings || {}) };
     if (!app.settings.v2) { if (app.settings.engine === 'track') app.settings.engine = 'music'; app.settings.v2 = true; saveSettings(); }
+    // v3: entre canciones se pasa con botón (no sola) y la letra va en orden.
+    if (!app.settings.v3) { app.settings.autoNext = false; app.settings.order = 'order'; app.settings.v3 = true; saveSettings(); }
     app.library = library; app.models = models || {};
     app.reps = reps?.sets?.length ? reps : { active: 'r1', sets: [{ id: 'r1', name: 'Mi repertorio', songIds: [] }] };
     if (!reps) await saveReps();

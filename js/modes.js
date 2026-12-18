@@ -3,7 +3,7 @@
 // y se comunican con la app mediante `app.follow(index, info)`,
 // `app.progress(fraction)`, `app.say(texto)` y `app.songEnded()`.
 import { MicCapture } from './capture.js';
-import { FeatureExtractor, Smoother, Follower, VerseCursor, N, HOP, HOP_S, unpack } from './music-engine.js';
+import { FeatureExtractor, Smoother, Follower, VerseCursor, SeqFollower, SeqCursor, N, HOP, HOP_S, unpack } from './music-engine.js';
 import { findMatch } from './text-match.js';
 import { locatePhones } from './phones.js';
 
@@ -23,13 +23,17 @@ export class MusicMode {
   build(startIndex) {
     const s = this.app.song;
     this.follower = null; this.cursor = null;
-    if (!this.ready) { this.app.say(this.why(), true); return; }
+    if (!this.ready) { this.app.say(this.why(), true); this.app.status('Sin huella musical · avanza con ← →'); return; }
     const marks = s.marks, opts = this.app.settings;
-    this.follower = new Follower(unpack(s.fingerprint), {
+    // «En orden» (por defecto): la letra avanza siempre hacia adelante y la
+    // música solo marca la velocidad; no la confunden las partes repetidas.
+    // «Libre»: busca en toda la canción (sigue repeticiones y saltos).
+    this.ordered = opts.order !== 'free';
+    this.follower = new (this.ordered ? SeqFollower : Follower)(unpack(s.fingerprint), {
       autoKey: opts.key === 'auto', shift: opts.key === 'auto' ? 0 : ((Number(opts.key) % 12) + 12) % 12,
       startSeconds: startIndex > 0 ? marks[startIndex] : 0, startSpread: startIndex > 0 ? 1.5 : 4,
     });
-    this.cursor = new VerseCursor(marks, { lead: opts.lead });
+    this.cursor = new (this.ordered ? SeqCursor : VerseCursor)(marks, { lead: opts.lead });
     this.cursor.set(startIndex);
     this.sm.reset();
     this.endedAt = 0; this.nearEnd = false; this.locked = false;
@@ -51,7 +55,8 @@ export class MusicMode {
     let e = 0; for (let i = 0; i < b.length; i++) e += b[i] * b[i];
     this.app.level?.(Math.sqrt(e / b.length));
     if (!this.follower) return;
-    const est = this.follower.push(this.sm.push(this.fx.compute(this.ring)));
+    const quiet = Math.sqrt(e / b.length) < 0.0015;
+    const est = this.follower.push(this.sm.push(this.fx.compute(this.ring)), quiet);
     const v = this.cursor.update(est);
     if (v != null) this.app.follow(v, { source: 'music' });
     if (est.locked && !est.silent) {
@@ -62,14 +67,17 @@ export class MusicMode {
     const t = clock();
     // ¿Duda? (buscando, o poca certeza): la pantalla muestra más versos.
     // Se activa al instante y se quita tras 1,5 s de seguridad.
-    const doubt = !est.silent && (!est.locked || est.confidence < 0.6);
+    const doubt = this.ordered ? false : !est.silent && (!est.locked || est.confidence < 0.6);
     if (doubt) { this.sureSince = 0; this.app.unsure?.(true); }
     else if (!this.sureSince) this.sureSince = t;
     else if (t - this.sureSince > 1500) this.app.unsure?.(false);
     if (t - this.lastSay > 400) {
       this.lastSay = t;
       const shift = est.shift ? ' · tono ' + (est.shift > 6 ? est.shift - 12 : '+' + est.shift) : '';
-      this.app.status(est.silent ? 'Esperando música…' : est.locked ? 'Siguiendo · ' + fmt(est.seconds) + shift : 'Buscando la posición…', est.locked ? 'live' : '');
+      const msg = est.waiting ? 'Esperando que arranque la música…'
+        : est.silent ? (this.ordered ? 'La música paró · la letra espera' : 'Esperando música…')
+        : est.locked ? (this.ordered ? 'En orden · ' : 'Siguiendo · ') + fmt(est.seconds) + shift : 'Buscando la posición…';
+      this.app.status(msg, est.locked && !est.silent ? 'live' : '');
     }
   }
   // Fin de la canción: pasó el último verso, llegó al final de la huella y

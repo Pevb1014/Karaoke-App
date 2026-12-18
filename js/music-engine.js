@@ -167,10 +167,11 @@ export function unpack(bytes) {
 const DEFAULTS = {
   beta: 9,          // cuán estricta es la comparación de armonía
   stay: 0.25, step: 0.5, skip: 0.25,   // movimientos por cuadro
-  jump: 2e-3,       // probabilidad de salto a cualquier punto por cuadro
+  jump: 2e-4,       // probabilidad de salto a cualquier punto por cuadro
   forget: 0.97,     // memoria del puntaje de cada tono (~4 s)
   keySwitch: 4,     // ventaja necesaria (log) para cambiar de tono
-  minStrength: 0.5, // contraste armónico mínimo para mover la posición
+  minStrength: 0,   // contraste armónico mínimo para mover la posición (0: la música
+                    // real tiene muchos cuadros de armonía débil y no hay que congelarse)
 };
 
 /**
@@ -262,6 +263,116 @@ export class Follower {
 }
 
 /**
+ * Seguidor «en orden» (modo karaoke). Mismo modelo que `Follower`, pero:
+ *  - solo considera una ventana cercana a donde va (2 s atrás, 5 s adelante),
+ *    así un coro idéntico más adelante o atrás no lo puede confundir;
+ *  - nunca salta lejos;
+ *  - si la armonía no es clara, sigue avanzando al ritmo que llevaba (como un
+ *    karaoke) en vez de congelarse; solo se detiene tras ~2,5 s sin música
+ *    (la banda paró).
+ */
+const SEQ = { beta: 9, stay: 0.25, step: 0.5, skip: 0.25, jump: 0, back: 16, ahead: 40, hold: 20, minStrength: 0, forget: 0.998, keySwitch: 10, startFrames: 8, pauseStrength: 0 };
+export class SeqFollower extends Follower {
+  constructor(ref, opts = {}) { super(ref, { ...SEQ, ...opts }); }
+  seek(seconds = 0, spread = 2) {
+    const r = super.seek(seconds, spread);
+    this.centers = this.shifts.map(() => r.frame); this.nullRun = 0; this.strongRun = 0; this.snap = null; this.started = 0; this.startSnap = null;
+    this.shifts.forEach((_, s) => this.window(s));
+    this.last = { ...this.last, locked: true };
+    return this.last;
+  }
+  // Cada tono tiene su propia ventana: mientras se descubre el tono, los
+  // equivocados no arrastran la posición del correcto.
+  window(s) {
+    const M = this.M, c = Math.round(this.centers[s]), a = this.alpha[s];
+    const lo = Math.max(0, c - this.o.back), hi = Math.min(M - 1, c + this.o.ahead);
+    let sum = 0;
+    for (let j = 0; j < M; j++) { if (j < lo || j > hi) a[j] = 0; else sum += a[j]; }
+    if (sum > 0) for (let j = lo; j <= hi; j++) a[j] /= sum;
+    else for (let j = lo; j <= hi; j++) a[j] = 1 / (hi - lo + 1);
+  }
+  center(s) {
+    const a = this.alpha[s], M = this.M, w = 3;
+    let best = 0, mass = -1, run = 0;
+    for (let j = 0; j < M; j++) { run += a[j] - (j > 2 * w ? a[j - 2 * w - 1] : 0); if (run > mass) { mass = run; best = j - w; } }
+    return Math.max(0, best);
+  }
+  /** @param {Float32Array|null} obs  @param {boolean} quiet sin sonido (no solo sin armonía) */
+  push(obs, quiet = false) {
+    const o = this.o;
+    const weak = quiet || !obs || (obs.strength ?? 1) < o.minStrength;
+    // Para decidir si la banda paró cuenta también la armonía débil (ruido de
+    // gente, aplausos), aunque esos cuadros sí se usan para ubicarse.
+    const faint = weak || (obs.strength ?? 1) < o.pauseStrength;
+    // Al empezar un tramo sin armonía se guarda dónde iba: si resulta ser una
+    // pausa de la banda, se vuelve a ese punto en vez de haber seguido de largo.
+    // Un cuadro suelto con armonía (ruido, una voz) no borra el punto
+    // guardado: hacen falta 3 seguidos para darlo por música de nuevo.
+    if (faint) { if (!this.nullRun && !(this.strongRun < 3 && this.snap)) this.snap = { alpha: this.alpha.map(a => a.slice()), centers: this.centers.slice(), last: this.last }; this.nullRun++; this.strongRun = 0; }
+    else { this.nullRun = 0; if (++this.strongRun >= 3) this.snap = null; }
+    // Arranque: hasta oír ~1 s de música se avanza «a prueba»; si era ruido
+    // (vuelve a no haber música), se regresa al punto de partida.
+    if (this.started < o.startFrames) {
+      if (!this.startSnap) this.startSnap = { alpha: this.alpha.map(a => a.slice()), centers: this.centers.slice(), last: this.last };
+      this.started = weak ? Math.max(0, this.started - 1) : this.started + 1;
+      this.nullRun = 0; this.snap = null;
+      if (weak && !this.started) {
+        this.startSnap.alpha.forEach((a, s) => this.alpha[s].set(a)); this.centers = this.startSnap.centers.slice();
+        this.last = { ...this.startSnap.last, silent: true, waiting: true, rewound: true }; return this.last;
+      }
+      if (weak) { this.last = { ...this.last, silent: true, waiting: true }; return this.last; }
+    } else this.startSnap = null;
+    if (this.nullRun > o.hold) {
+      if (this.snap) {
+        this.snap.alpha.forEach((a, s) => this.alpha[s].set(a));
+        this.centers = this.snap.centers; this.shifts.forEach((_, s) => this.window(s));
+        this.last = { ...this.snap.last, rewound: true }; this.snap = null;
+      }
+      this.silence++; this.last = { ...this.last, silent: true }; return this.last;
+    }
+    this.silence = 0; this.frames++;
+    const { ref, valid, tmp, rot, M } = this;
+    const beta = weak ? 0 : o.beta * Math.min(1, 0.4 + (obs.strength ?? 1));
+    for (let s = 0; s < this.shifts.length; s++) {
+      if (!weak) {
+        const sh = this.shifts[s];
+        for (let q = 0; q < 12; q++) { rot[q] = obs[(q + sh) % 12]; rot[12 + q] = obs[12 + (q + sh) % 12]; }
+      }
+      const a = this.alpha[s], cs = Math.round(this.centers[s]);
+      const lo = Math.max(0, cs - o.back), hi = Math.min(M - 1, cs + o.ahead + 2);
+      let total = 0;
+      for (let j = lo; j <= hi; j++) {
+        let sim = 1;
+        if (!weak) {
+          sim = 0.35;
+          if (valid[j]) {
+            const base = j * 24;
+            let x = 0, y = 0;
+            for (let q = 0; q < 12; q++) { x += rot[q] * ref[base + q]; y += rot[12 + q] * ref[base + 12 + q]; }
+            sim = 0.78 * x + 0.22 * y;
+          }
+        }
+        const prior = o.stay * a[j] + (j ? o.step * a[j - 1] : 0) + (j > 1 ? o.skip * a[j - 2] : 0);
+        const v = prior * Math.exp(beta * (sim - 1));
+        tmp[j] = v; total += v;
+      }
+      if (!(total > 0)) continue;
+      for (let j = lo; j <= hi; j++) a[j] = tmp[j] / total;
+      this.centers[s] = this.center(s); this.window(s);
+      if (!weak) this.score[s] = this.score[s] * o.forget + Math.log(total);
+    }
+    if (!weak && this.shifts.length > 1) {
+      let best = this.active;
+      for (let s = 0; s < this.shifts.length; s++) if (this.score[s] > this.score[best]) best = s;
+      if (best !== this.active && this.score[best] - this.score[this.active] > o.keySwitch) this.active = best;
+    }
+    const est = this.estimate();
+    this.last = { ...est, locked: true, weak };
+    return this.last;
+  }
+}
+
+/**
  * Convierte la posición musical en el verso a mostrar, con anticipación y
  * protección contra parpadeos. `marks[i]` = segundo en que empieza el verso i.
  */
@@ -297,6 +408,28 @@ export class VerseCursor {
   progress(seconds) {
     const m = this.marks, i = this.index, start = m[i], end = m[i + 1] ?? (start + 4);
     return Math.max(0, Math.min(1, (seconds + this.lead - start) / Math.max(0.5, end - start)));
+  }
+}
+
+/**
+ * Cursor «en orden»: la letra solo avanza, de a un verso, cuando la posición
+ * pasa el inicio del siguiente. Nunca retrocede sola (para eso están los
+ * botones).
+ */
+export class SeqCursor extends VerseCursor {
+  update(est) {
+    if (!est) return null;
+    // La banda paró y el seguidor volvió atrás: deshacer un avance de más.
+    if (est.rewound && !this.rewoundSeen) {
+      this.rewoundSeen = true;
+      const v = Math.min(this.index, this.verseAt(est.seconds + this.lead));
+      if (v !== this.index) { this.index = v; return v; }
+    }
+    if (est.silent) return null;
+    this.rewoundSeen = false;
+    const next = this.index + 1;
+    if (next >= this.marks.length || est.seconds + this.lead < this.marks[next]) return null;
+    this.index = next; return next;
   }
 }
 
