@@ -20,7 +20,7 @@ Para armar un repertorio: **Repertorio → Agregar MP3…** acepta varios archiv
 
 **Repertorio → Exportar a PowerPoint** descarga un `.pptx` con todo el repertorio, en orden:
 
-- Una diapositiva por verso: el verso actual en grande y el siguiente más pequeño.
+- A elegir: **la estrofa completa** (hasta 4 renglones, el que se canta resaltado en blanco y los ya cantados apagados) o **un renglón grande** con el siguiente más pequeño. Las estrofas se arman con los tiempos (una pausa o un instrumental largo empieza estrofa nueva); sin tiempos, de a 4 renglones.
 - Cada canción empieza con una portada que **espera un clic** (pulsarlo cuando arranca la banda).
 - Si la canción tiene tiempos de versos, los versos **pasan solos** al ritmo de la grabación; un clic (o un control remoto) adelanta y ← retrocede.
 - El último verso de cada canción espera un clic: no pasa sola a la siguiente canción.

@@ -1,7 +1,8 @@
 // Exporta un repertorio a PowerPoint (.pptx), sin librerías ni Internet.
 //
-// Es el «plan B» por si falla el seguimiento: una diapositiva por verso
-// (verso actual grande y el siguiente más pequeño, como en la app).
+// Es el «plan B» por si falla el seguimiento: muestra la estrofa entera
+// (hasta 4 renglones) con el renglón que se canta resaltado; o, si se
+// prefiere, un renglón grande y el siguiente más pequeño.
 //  - Cada canción empieza con una portada que ESPERA un clic (o el control
 //    remoto): se pulsa cuando arranca la banda.
 //  - Si la canción tiene tiempos, los versos pasan solos al ritmo de la
@@ -26,7 +27,7 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
   .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
 
 /* ── Diapositivas ───────────────────────────────────────────────────── */
-const COLORS = { bg: '0E0F16', now: 'FFFFFF', next: '8C93A8', title: 'BBF76B', small: '8C93A8' };
+const COLORS = { bg: '0E0F16', now: 'FFFFFF', next: '8C93A8', done: '4E5466', title: 'BBF76B', small: '8C93A8' };
 
 /** Tamaño de letra (centésimas de punto) según el largo del verso: calculado
  *  para que quepa sin depender del ajuste automático (PowerPoint y
@@ -43,7 +44,11 @@ function textBox(name, { x, y, w, h }, text, { size, color, bold = false, italic
   return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${esc(name)}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>`
     + `<p:spPr><a:xfrm><a:off x="${Math.round(x)}" y="${Math.round(y)}"/><a:ext cx="${Math.round(w)}" cy="${Math.round(h)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>`
     + `<p:txBody><a:bodyPr wrap="square" lIns="91440" rIns="91440" anchor="${anchor}"><a:noAutofit/></a:bodyPr><a:lstStyle/>`
-    + `<a:p><a:pPr algn="ctr"/><a:r><a:rPr lang="es-CO" sz="${size}" b="${bold ? 1 : 0}" i="${italic ? 1 : 0}" dirty="0"><a:solidFill><a:srgbClr val="${color}"/></a:solidFill><a:latin typeface="Arial"/><a:cs typeface="Arial"/></a:rPr><a:t>${esc(text)}</a:t></a:r></a:p></p:txBody></p:sp>`;
+    + (Array.isArray(text) ? text : [{ text, color, bold, italic }]).map(p => paragraph(p, size)).join('') + '</p:txBody></p:sp>';
+}
+/** Un renglón centrado; `space` = espacio antes (centésimas de punto). */
+function paragraph({ text, color, bold = false, italic = false, space = 0 }, size) {
+  return `<a:p><a:pPr algn="ctr">${space ? `<a:spcBef><a:spcPts val="${space}"/></a:spcBef>` : ''}</a:pPr><a:r><a:rPr lang="es-CO" sz="${size}" b="${bold ? 1 : 0}" i="${italic ? 1 : 0}" dirty="0"><a:solidFill><a:srgbClr val="${color}"/></a:solidFill><a:latin typeface="Arial"/><a:cs typeface="Arial"/></a:rPr><a:t>${esc(text)}</a:t></a:r></a:p>`;
 }
 
 /** @param {number|null} advMs avanzar solo tras estos ms (null: solo con clic) */
@@ -76,12 +81,55 @@ function verseSlide(song, now, next, advMs, foot) {
   ], advMs);
 }
 
+/* ── Estrofas ── */
+const MAX_LINES = 4;
+/** Reparte n renglones en grupos parejos de a lo sumo `max` (6 → 3+3). */
+function balanced(n, max = MAX_LINES) {
+  const k = Math.ceil(n / max), out = [];
+  for (let g = 0; g < k; g++) out.push(Math.floor(n / k) + (g < n % k ? 1 : 0));
+  return out;
+}
+/**
+ * Agrupa los renglones en estrofas para mostrar varios a la vez. La letra
+ * guardada no conserva líneas en blanco, así que se usan los tiempos: una
+ * pausa o un instrumental largo entre dos renglones empieza estrofa nueva.
+ * Sin tiempos, de a 4. @returns {number[][]} índices de renglones por grupo
+ */
+export function stanzas(lines, marks) {
+  const runs = [];
+  let cur = [];
+  if (marks) {
+    const d = marks.slice(1).map((t, i) => t - marks[i]), med = [...d].sort((a, b) => a - b)[d.length >> 1] || 0;
+    lines.forEach((_, i) => { cur.push(i); if (i < d.length && d[i] > Math.max(1.8 * med, med + 3)) { runs.push(cur); cur = []; } });
+  } else cur = lines.map((_, i) => i);
+  if (cur.length) runs.push(cur);
+  return runs.flatMap(run => { let o = 0; return balanced(run.length).map(n => run.slice(o, o += n)); });
+}
+/** Tamaño para que el renglón más largo del grupo quepa en una línea. */
+export function stanzaSize(group) {
+  // ×1,1: el renglón actual va en negrita, que ocupa más ancho.
+  const n = Math.max(...group.map(t => String(t).length)) * 1.1;
+  return n <= 32 ? 5400 : n <= 37 ? 4800 : n <= 42 ? 4200 : n <= 50 ? 3600 : n <= 60 ? 3000 : n <= 75 ? 2400 : 2000;
+}
+/** La estrofa entera; el renglón que se canta (`cur`, −1: ninguno) resaltado. */
+function stanzaSlide(song, group, cur, advMs, foot, after) {
+  const size = stanzaSize(group);
+  const paras = group.map((text, k) => ({ text, color: k === cur ? COLORS.now : k < cur ? COLORS.done : COLORS.next, bold: k === cur, space: k ? Math.round(size * 0.35) : 0 }));
+  return slideXml([
+    ['Canción', box(0.25 * EMU, 0.5 * EMU), song.title || '', { size: 1600, color: COLORS.small }],
+    ['Estrofa', box(0.85 * EMU, 5.3 * EMU), paras, { size }],
+    ['Después', box(6.15 * EMU, 0.6 * EMU), after || '', { size: 2000, color: COLORS.small, italic: true }],
+    ['Pie', box(6.85 * EMU, 0.45 * EMU), foot, { size: 1400, color: COLORS.small }],
+  ], advMs);
+}
+
 /**
  * @param {{title:string, artist?:string, lines:string[], marks?:number[]|null}[]} songs
- * @param {{name?:string, lead?:number}} opts  lead: segundos de anticipación
+ * @param {{name?:string, lead?:number, perSlide?:'stanza'|'line'}} opts
+ *   lead: segundos de anticipación · perSlide: estrofa entera (por defecto) o un renglón
  * @returns {{bytes: Uint8Array, slides: number, timed: number}}
  */
-export function buildPptx(songs, { name = 'Repertorio', lead = 0.45 } = {}) {
+export function buildPptx(songs, { name = 'Repertorio', lead = 0.45, perSlide = 'stanza' } = {}) {
   const slides = [];
   let timed = 0;
   songs.forEach((song, k) => {
@@ -89,11 +137,25 @@ export function buildPptx(songs, { name = 'Repertorio', lead = 0.45 } = {}) {
     if (marks) timed++;
     const nextTitle = songs[k + 1]?.title;
     slides.push(titleSlide({ ...song, lines }, k + 1, songs.length));
+    const endText = nextTitle ? 'Siguiente canción: ' + nextTitle : 'Fin del repertorio';
+    if (perSlide === 'stanza') {
+      // Una diapositiva por renglón (para que el tiempo de cada uno funcione),
+      // pero cada una muestra la estrofa entera con el renglón actual resaltado.
+      const groups = stanzas(lines, marks);
+      if (marks && marks[0] - lead > 1) slides.push(stanzaSlide(song, groups[0].map(i => lines[i]), -1, (marks[0] - lead) * 1000, 'Intro', ''));
+      groups.forEach((g, gi) => g.forEach((i, k) => {
+        const last = i === lines.length - 1, lastOfGroup = k === g.length - 1;
+        const after = last ? endText : lastOfGroup ? 'Sigue: ' + lines[groups[gi + 1][0]] : '';
+        const adv = marks && !last ? (marks[i + 1] - marks[i]) * 1000 : null;
+        slides.push(stanzaSlide(song, g.map(j => lines[j]), k, adv, `${i + 1} / ${lines.length}`, after));
+      }));
+      return;
+    }
     // Intro: desde el clic de la portada hasta el primer verso.
     if (marks && marks[0] - lead > 1) slides.push(verseSlide(song, '♪', lines[0], (marks[0] - lead) * 1000, 'Intro'));
     lines.forEach((line, i) => {
       const last = i === lines.length - 1;
-      const next = last ? (nextTitle ? 'Siguiente canción: ' + nextTitle : 'Fin del repertorio') : lines[i + 1];
+      const next = last ? endText : lines[i + 1];
       const adv = marks && !last ? (marks[i + 1] - marks[i]) * 1000 : null;
       slides.push(verseSlide(song, line, next, adv, `${i + 1} / ${lines.length}`));
     });

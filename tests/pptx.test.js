@@ -1,7 +1,7 @@
 // node --test tests/pptx.test.js — exportación del repertorio a PowerPoint.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPptx, zip, fitSize } from '../js/pptx.js';
+import { buildPptx, zip, fitSize, stanzas, stanzaSize } from '../js/pptx.js';
 
 // Lee un ZIP sin compresión (el que genera pptx.js).
 function unzip(bytes) {
@@ -23,7 +23,7 @@ const songs = [
 ];
 
 test('una portada por canción, intro, un verso por diapositiva y cierre', () => {
-  const r = buildPptx(songs, { lead: 0.5 });
+  const r = buildPptx(songs, { lead: 0.5, perSlide: 'line' });
   // 1: portada + intro + 3 versos · 2: portada + 2 versos · fin
   assert.equal(r.slides, 5 + 3 + 1);
   assert.equal(r.timed, 1);
@@ -54,4 +54,24 @@ test('ZIP con CRC correctos', async () => {
 });
 test('letra más larga, letra más pequeña', () => {
   assert.ok(fitSize('corto') > fitSize('un verso bastante más largo que el anterior, con muchas palabras'));
+});
+
+test('estrofas: corta en los silencios largos y en grupos de hasta 4', () => {
+  const lines = Array.from({ length: 10 }, (_, i) => 'r' + i);
+  // renglones cada 3 s, con un instrumental de 12 s después del 5.º
+  const marks = [0, 3, 6, 9, 12, 24, 27, 30, 33, 36];
+  assert.deepEqual(stanzas(lines, marks), [[0, 1, 2], [3, 4], [5, 6, 7], [8, 9]]);   // 5 renglones → 3 + 2
+  assert.deepEqual(stanzas(lines.slice(0, 6), null), [[0, 1, 2], [3, 4, 5]]);   // sin tiempos: grupos parejos
+  assert.ok(stanzaSize(['corto']) > stanzaSize(['un renglón bastante más largo que el otro, con muchas palabras']));
+});
+test('estrofa por diapositiva: el renglón actual resaltado y aviso de la siguiente', () => {
+  const r = buildPptx([{ title: 'X', lines: ['uno', 'dos', 'tres', 'cuatro', 'cinco'], marks: [5, 8, 11, 14, 17] }], { lead: 0 });
+  assert.equal(r.slides, 1 + 1 + 5 + 1);
+  const f = unzip(r.bytes), slide = i => f[`ppt/slides/slide${i}.xml`];
+  // diapositiva 3 = renglón «uno»: la estrofa completa, «uno» en negrita y blanco
+  assert.match(slide(3), /b="1"[^>]*><a:solidFill><a:srgbClr val="FFFFFF"\/><\/a:solidFill>.*?<a:t>uno<\/a:t>/);
+  assert.match(slide(3), /<a:t>dos<\/a:t>.*<a:t>tres<\/a:t>/s);
+  assert.match(slide(3), /advTm="3000"/);
+  assert.match(slide(5), /Sigue: cuatro/);                  // último de la estrofa
+  assert.match(slide(7), /Fin del repertorio/);
 });

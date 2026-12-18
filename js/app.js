@@ -976,7 +976,7 @@ $('exportPptx').onclick = () => {
     return { title: s.title, artist: s.artist || '', lines, marks: s.marks?.length === lines.length ? s.marks : null };
   }).filter(s => s.lines.length);
   if (!songs.length) { note('repStatus', 'El repertorio no tiene canciones con letra.', 'error'); return; }
-  const r = buildPptx(songs, { name: set.name, lead: app.settings.lead });
+  const r = buildPptx(songs, { name: set.name, lead: app.settings.lead, perSlide: $('pptxPer').value });
   const blob = new Blob([r.bytes], { type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' }), a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = (set.name.replace(/[^\p{L}\p{N} _-]/gu, '_') || 'repertorio') + '.pptx'; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
