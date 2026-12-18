@@ -115,7 +115,10 @@ audio { width: 100%; }
 .foot { flex: none; display: flex; align-items: center; gap: 10px; padding: 4px 12px calc(6px + var(--safe-b)); color: var(--muted); font-size: 12.5px; }
 .progress { height: 4px; background: #333646; flex: 1; border-radius: 8px; overflow: hidden; }
 .progress span { display: block; height: 100%; width: 0; background: var(--accent); }
-.stageArea:fullscreen .stage { background: #08090e; }
+.stageArea:fullscreen .stage, .stageArea:-webkit-full-screen .stage, body.fakeFull .stageArea .stage { background: #08090e; }
+/* Pantalla completa propia (iPhone no la permite en páginas): la letra tapa todo. */
+body.fakeFull .stageArea { position: fixed; inset: 0; z-index: 50; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+body.fakeFull .tabs { display: none; }
 
 /* Listas de canciones */
 .list { list-style: none; margin: 0; padding: 0; max-height: 34vh; overflow: auto; border-top: 1px solid var(--border); }

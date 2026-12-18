@@ -822,11 +822,24 @@ function setFont(v) {
 $('font').oninput = $('fontCfg').oninput = e => { setFont(Number(e.target.value)); saveSettingsSoon(); };
 function applyAhead() { const n = Number(app.settings.ahead ?? 3); slots.slice(3, 5).forEach((el, k) => el.classList.toggle('off', k + 2 > n)); slots[2].classList.toggle('off', n < 1); }
 $('ahead').onchange = () => { app.settings.ahead = Number($('ahead').value); applyAhead(); saveSettings(); };
-$('fullBtn').onclick = async () => {
-  try { if (document.fullscreenElement) await document.exitFullscreen(); else await $('stageArea').requestFullscreen({ navigationUI: 'hide' }); }
-  catch (e) { say('No se pudo activar pantalla completa: ' + e.message, true); }
-};
-document.addEventListener('fullscreenchange', () => { $('fullBtn').textContent = document.fullscreenElement ? 'Salir' : 'Pantalla completa'; });
+/* Pantalla completa: API estándar, la de Safari (webkit) y, si no hay ninguna
+   (iPhone), un modo propio que tapa todo con la letra. */
+const fsElement = () => document.fullscreenElement || document.webkitFullscreenElement || null;
+function setFullLabel() { const on = !!fsElement() || document.body.classList.contains('fakeFull'); $('fullBtn').textContent = on ? 'Salir' : 'Pantalla completa'; }
+async function toggleFull() {
+  const el = $('view-inicio');
+  if (document.body.classList.contains('fakeFull')) { document.body.classList.remove('fakeFull'); return setFullLabel(); }
+  try {
+    if (fsElement()) await (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    else if (el.requestFullscreen) await el.requestFullscreen({ navigationUI: 'hide' });
+    else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+    else document.body.classList.add('fakeFull');
+  } catch { document.body.classList.add('fakeFull'); }
+  setFullLabel();
+}
+$('fullBtn').onclick = toggleFull;
+document.addEventListener('fullscreenchange', setFullLabel);
+document.addEventListener('webkitfullscreenchange', setFullLabel);
 document.addEventListener('keydown', e => {
   if (isTyping()) return;
   const k = e.key, song = e.ctrlKey || e.metaKey || e.altKey;
@@ -885,7 +898,7 @@ function showView(name, { push = true } = {}) {
   $('libHome').hidden = name === 'cancion'; $('songEditor').hidden = name !== 'cancion';
   document.querySelectorAll('.tabs button').forEach(b => b.toggleAttribute('aria-current', b.dataset.view === tab));
   document.body.dataset.view = tab;
-  if (name !== 'inicio' && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  if (name !== 'inicio') { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); if (document.body.classList.contains('fakeFull')) { document.body.classList.remove('fakeFull'); setFullLabel(); } }
   if (name === 'cancion' && app.mode?.running && app.mode !== modes.music) stopFollowing();
   if (tab !== 'inicio') renderLists();
   if (name === 'config') offlineInfo();
