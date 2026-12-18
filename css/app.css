@@ -41,12 +41,34 @@ input[type=file] { padding: 7px; }
 .badge { font-size: 12px; color: var(--muted); white-space: nowrap; }
 .badge.off { color: var(--accent); }
 
-/* Distribución */
-.layout { flex: 1; min-height: 0; display: grid; grid-template-columns: 370px minmax(0, 1fr); }
-aside { overflow: auto; padding: 14px; border-right: 1px solid var(--border); background: #13151e; display: flex; flex-direction: column; gap: 12px; }
+/* Distribución: barra de secciones + una sección visible a la vez */
+body { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "main" "tabs"; }
+.top { grid-area: top; }
+.views { grid-area: main; min-height: 0; min-width: 0; display: flex; }
+.view { flex: 1; min-width: 0; min-height: 0; }
+.tabs { grid-area: tabs; display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--border); background: #13151e; padding-bottom: var(--safe-b); }
+.tabs button { display: flex; flex-direction: column; align-items: center; gap: 1px; background: transparent; border: 0; border-radius: 0; min-height: 54px; padding: 6px 2px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.tabs button span { font-size: 20px; line-height: 1.1; }
+.tabs button[aria-current] { color: var(--accent); box-shadow: inset 0 3px 0 var(--accent); }
+.page { overflow: auto; overscroll-behavior: contain; }
+.pagebody { max-width: 760px; margin: 0 auto; padding: 16px clamp(12px, 3vw, 24px) 40px; display: flex; flex-direction: column; gap: 12px; }
+.pagebody > h2 { font-size: 22px; }
+.edhead { flex-wrap: nowrap; }
+.edhead h2 { font-size: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.edhead .ghost { flex: none; }
+#addToRepSel { flex: 1 1 220px; }
+button.ghost { background: transparent; border-color: transparent; color: var(--accent); padding-inline: 4px; }
+.card h3 { margin-top: 14px; }
+.danger button { color: var(--error); background: transparent; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.list.tall { max-height: none; }
+.empty { text-align: center; display: grid; gap: 14px; justify-items: center; margin: auto 0; padding: 20px; color: var(--muted); font-size: 17px; }
+.line.off { display: none !important; }
+
+/* Tarjetas, campos y filas */
 .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 4px 14px; }
 .card[open] { padding-bottom: 14px; }
-.card > summary { font-weight: 700; font-size: 16px; padding: 10px 0; cursor: pointer; }
+.card > summary { font-weight: 700; font-size: 16px; padding: 12px 0; cursor: pointer; }
 .card > :not(summary) + :not(summary) { margin-top: 10px; }
 details details > summary { cursor: pointer; color: var(--muted); font-size: 13px; margin: 6px 0; }
 .field label, label.check { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
@@ -66,8 +88,9 @@ audio { width: 100%; }
 .stageArea { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }
 .repnav { display: flex; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--border); flex: none; }
 .repnav button { min-height: 38px; padding: 4px 14px; }
-#openRep { flex: 1; min-width: 0; background: transparent; border-color: transparent; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#repCount { color: var(--muted); font-weight: 400; font-size: 12px; }
+.repPick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
+.repPick select { flex: 1; min-width: 0; min-height: 38px; padding: 4px 10px; background: transparent; border-color: transparent; color: var(--accent); font-weight: 700; text-overflow: ellipsis; }
+#repCount { color: var(--muted); font-weight: 400; font-size: 12px; white-space: nowrap; flex: none; }
 .stage { flex: 1; min-height: 0; overflow: auto; padding: clamp(10px, 3vh, 36px) clamp(14px, 4vw, 64px); display: flex; flex-direction: column; gap: 12px; }
 .songTitle { color: var(--muted); font-size: 14px; text-align: center; }
 .sequence { display: flex; flex-direction: column; gap: clamp(8px, 1.8vh, 20px); text-align: center; will-change: transform; }
@@ -94,46 +117,46 @@ audio { width: 100%; }
 .progress span { display: block; height: 100%; width: 0; background: var(--accent); }
 .stageArea:fullscreen .stage { background: #08090e; }
 
-/* Diálogo de repertorios */
-dialog { width: min(680px, calc(100% - 16px)); max-height: calc(100dvh - 20px); padding: 0; border: 1px solid var(--border); border-radius: 14px; background: var(--panel); color: var(--text); }
-dialog::backdrop { background: #06070cd0; }
-.dhead { position: sticky; top: 0; z-index: 2; display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; background: var(--panel); border-bottom: 1px solid var(--border); }
-.dhead h2 { font-size: 17px; }
-.dbody { padding: 14px; display: grid; gap: 18px; }
-.dbody section { display: grid; gap: 8px; }
+/* Listas de canciones */
 .list { list-style: none; margin: 0; padding: 0; max-height: 34vh; overflow: auto; border-top: 1px solid var(--border); }
 .list li { display: flex; gap: 6px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--border); }
 .list li > .main { flex: 1; min-width: 0; text-align: left; background: transparent; border-color: transparent; font-weight: 600; overflow-wrap: anywhere; }
 .list li > .main small { display: block; color: var(--muted); font-weight: 400; }
 .list li.current > .main { color: var(--accent); border-color: var(--accent); }
 .list li button:not(.main) { min-height: 36px; padding: 5px 9px; font-size: 13px; flex: none; }
-.tag { font-size: 11px; padding: 1px 6px; border-radius: 6px; background: #2e3546; color: #cfd6e4; margin-left: 4px; font-weight: 500; }
-.tag.good { background: #34461f; color: var(--accent); }
+.tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+.tag { font-size: 11px; padding: 1px 6px; border-radius: 6px; background: #2e3546; color: #cfd6e4; font-weight: 500; }
+.tag.good { background: #26331a; color: #a9d97a; }
+.tag.warn { background: #43301f; color: var(--warn); }
 .fallback { padding: 20px; }
 
-body.panel-closed .layout { grid-template-columns: minmax(0, 1fr); }
-body.panel-closed aside { display: none; }
-
-/* Móvil y tableta */
-@media (max-width: 960px) {
-  .layout { display: flex; flex-direction: column; }
-  aside { display: none; border-right: 0; flex: 1; }
-  body.panel-open aside { display: flex; }
-  body.panel-open .stageArea { display: none; }
-  .stageArea { flex: 1; }
+/* Celular de pie: barra abajo, botones grandes */
+@media (max-width: 760px) {
   .top { padding-inline: 12px; gap: 8px; }
   .top h1 { display: none; }
-  #panelBtn { padding-inline: 10px; }
-  .toolbar { display: grid; grid-template-columns: 1fr 1.6fr 1fr; }
-  .toolbar .size { grid-column: 1 / -1; margin: 0; }
+  .toolbar { display: grid; grid-template-columns: repeat(6, 1fr); }
+  .toolbar > * { grid-column: span 3; }
+  .toolbar #prev, .toolbar #next { grid-column: span 1; }
+  .toolbar #follow { grid-column: span 4; }
+  .toolbar #pistaBtn, .toolbar .size { grid-column: 1 / -1; margin: 0; }
   .toolbar #follow { min-width: 0; }
   input, select, textarea { font-size: 16px; }
+  .foot { padding-bottom: 6px; }
 }
-@media (max-height: 520px) and (orientation: landscape) {
+/* Pantalla ancha o celular acostado: barra de secciones a un costado */
+@media (min-width: 761px), (orientation: landscape) and (max-height: 560px) {
+  body { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "top top" "tabs main"; }
+  .tabs { grid-template-columns: none; grid-auto-rows: min-content; align-content: start; border-top: 0; border-right: 1px solid var(--border); padding: 6px 0 var(--safe-b); width: 92px; overflow: auto; }
+  .tabs button { min-height: 64px; }
+  .tabs button[aria-current] { box-shadow: inset 3px 0 0 var(--accent); }
+}
+@media (orientation: landscape) and (max-height: 560px) {
   .top { padding-block: 4px; }
+  .top h1 { font-size: 15px; }
+  .tabs { width: 74px; }
+  .tabs button { min-height: 52px; font-size: 10.5px; }
   .repnav { padding-block: 2px; }
   .stageArea { display: grid; grid-template-columns: minmax(0, 1fr) 170px; grid-template-rows: auto minmax(0, 1fr) auto auto; }
-  body.panel-open .stageArea { display: none; }
   .repnav { grid-column: 1; }
   .stage { grid-column: 1; grid-row: 2; padding: 6px 12px; }
   .message, .nextSong { grid-column: 1; grid-row: 3; }

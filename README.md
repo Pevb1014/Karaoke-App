@@ -4,21 +4,34 @@ App web (PWA) que muestra la letra de una canción y la va avanzando sola mientr
 
 ## Cómo se usa
 
-1. **Canción y ajustes → Audio de la canción**: carga el MP3 de la misma versión que van a tocar. La app:
+La app tiene 4 secciones (barra abajo en el celular de pie; a un costado en el celular acostado, la tableta o el computador):
+
+| Sección | Para qué |
+|---|---|
+| **🎤 Inicio** | Cantar: elegir el repertorio, ‹ › para cambiar de canción, la letra, **🎤 Escuchar**, ← → y, si la canción tiene pista sin voz, **▶ Pista**. |
+| **🎵 Biblioteca** | Qué se canta: la lista de canciones (con marcas de lo que falta: ⚠ sin audio, ⚠ sin tiempos…), nueva canción, agregar varios MP3, buscar en internet. Cada canción tiene su ficha: **1 · Letra**, **2 · Audios** (original y pista sin voz), **3 · Tiempos**, **4 · Ensayar**. |
+| **📋 Repertorios** | En qué orden: crear, ordenar (↑ ↓), agregar canciones de la biblioteca, **🎤 Cantar este repertorio**, PowerPoint y compartir. |
+| **⚙️ Configuración** | Cómo funciona la app: seguimiento, pantalla, descargas y uso sin Internet, respaldo de todo, avanzado (seguir solo la voz, pruebas) y ayuda. |
+
+Pasos para una canción:
+
+1. **Biblioteca → Agregar MP3** (o en la ficha, **2 · Audios → Grabación original**): el MP3 de la misma versión que van a tocar. La app:
    - lee el título y el artista de las etiquetas del archivo;
    - crea una huella musical (~190 bytes por segundo) para seguir a la banda;
-   - guarda el audio en el dispositivo (opcional);
+   - guarda el audio en el dispositivo (opcional, en Configuración);
    - busca en [LRCLIB](https://lrclib.net) la letra con el tiempo de cada verso, comprobando que la duración coincida.
-   - ¿No tienes el archivo? **Grabar con el micrófono**: pon la canción en otro aparato (YouTube, Spotify, radio) o grábala en el ensayo; mientras graba puedes marcar cada verso con la tecla M.
-2. **Buscar letra** muestra las versiones encontradas en LRCLIB (con su duración y primer verso) para elegir la correcta.
-3. Si LRCLIB no tiene los tiempos: en **Tiempos de los versos** pulsa **✨ Sacar tiempos del audio**. La app escucha el MP3, ubica cada verso y revisa la letra (ver abajo). Si no hay letra, escribe un borrador con lo que entendió, ya con tiempos. También se pueden marcar a mano: reproduce el audio y pulsa **Marcar** (o la tecla M) al comenzar cada verso.
-4. Pulsa **🎤 Escuchar**. La app no reproduce nada: sigue lo que capta el micrófono (la banda, quien canta o ambos). La barrita junto al número de verso muestra el nivel del micrófono.
+   - ¿No tienes el archivo? **Grabar con el micrófono**: pon la canción en otro aparato o grábala en el ensayo; mientras graba puedes marcar cada verso con la tecla M.
+2. **1 · Letra → Buscar letra en internet** muestra las versiones encontradas en LRCLIB (con su duración y primer verso) para elegir la correcta.
+3. Si faltan los tiempos: **3 · Tiempos → ✨ Sacar tiempos del audio**. La app escucha el MP3, ubica cada verso y revisa la letra (ver abajo). Si no hay letra, escribe un borrador con lo que entendió, ya con tiempos. También se pueden marcar a mano.
+4. En **Inicio** pulsa **🎤 Escuchar**. La app no reproduce nada: sigue lo que capta el micrófono (instrumentos solos, voz con instrumentos, pausas, cortes, cambios de volumen). La barrita junto al número de verso muestra el nivel del micrófono.
 
-Para armar un repertorio: **Repertorio → Agregar MP3…** acepta varios archivos a la vez. Entre canciones se pasa **con botón**: al final de cada una aparece **Siguiente canción: …** (también la flecha › de arriba, Ctrl + →, o un pedal). Si se prefiere, «Pasar sola a la siguiente canción» la carga sola al terminar (apagado por defecto).
+**Pista sin voz (opcional)**: en **2 · Audios → Pista sin voz** se carga la pista de karaoke. La app la empareja con la grabación original comparando los acordes (aunque dure distinto, empiece antes o después o esté en otro tono), así que los tiempos de los versos sirven igual. En Inicio aparece **▶ Pista**: la reproduce y la letra la sigue sola, para cantar sin banda.
+
+Entre canciones se pasa **con botón**: al final de cada una aparece **Siguiente canción: …** (también › arriba, Ctrl + →, o un pedal). «Pasar sola a la siguiente canción» (Configuración → Seguimiento) está apagado por defecto.
 
 ## Plan B: PowerPoint
 
-**Repertorio → Exportar a PowerPoint** descarga un `.pptx` con todo el repertorio, en orden:
+**Repertorios → PowerPoint (plan B)** descarga un `.pptx` con todo el repertorio, en orden:
 
 - A elegir: **la estrofa completa** (hasta 4 renglones, el que se canta resaltado en blanco y los ya cantados apagados) o **un renglón grande** con el siguiente más pequeño. Las estrofas se arman con los tiempos (una pausa o un instrumental largo empieza estrofa nueva); sin tiempos, de a 4 renglones.
 - Cada canción empieza con una portada que **espera un clic** (pulsarlo cuando arranca la banda).
@@ -30,7 +43,7 @@ PowerPoint no escucha: sigue el tempo de la grabación. Si la banda va más ráp
 
 ## Usar sin Internet
 
-En **Canción y ajustes → Usar sin Internet** hay una lista que revisa qué está guardado en el dispositivo, y el botón **Dejar todo listo sin Internet** completa lo que falte:
+En **Configuración → Descargas y uso sin Internet** hay una lista que revisa qué está guardado en el dispositivo, y el botón **Dejar todo listo sin Internet** completa lo que falte:
 
 1. **App guardada**: basta abrirla una vez con Internet (el service worker guarda todos sus archivos).
 2. **Instalada como app**: Android/computador: menú del navegador → «Instalar app». iPhone: Compartir → «Agregar a inicio». En iPhone es importante: sin instalar, Safari puede borrar lo guardado tras 7 días sin abrir la app.
@@ -38,7 +51,7 @@ En **Canción y ajustes → Usar sin Internet** hay una lista que revisa qué es
 4. **Canciones listas**: cada canción necesita su huella (MP3 cargado) y tiempos. Lo que no esté, se prepara con Internet antes del concierto.
 5. **Modelo para sacar tiempos** (76 MB): se descarga una vez.
 
-Sin Internet funcionan: abrir la app, canciones y repertorios, 🎤 Escuchar instrumentos y voz, el ensayo, sacar tiempos del audio y Whisper (ya descargados). Necesitan Internet: buscar letras en LRCLIB, la voz del navegador y la primera descarga de cada modelo.
+Sin Internet funcionan: abrir la app, canciones y repertorios, 🎤 Escuchar, la pista sin voz, el ensayo, sacar tiempos del audio y Whisper (ya descargados). Necesitan Internet: buscar letras en LRCLIB, la voz del navegador y la primera descarga de cada modelo.
 
 ## Si el celular se bloquea
 
@@ -47,10 +60,13 @@ Sin Internet funcionan: abrir la app, canciones y repertorios, 🎤 Escuchar ins
 
 ## Formas de seguir la letra
 
+En Inicio hay un solo modo, el que se adapta (escuchar la música). Los modos de solo voz quedan en Configuración → Avanzado.
+
+
 | Modo | Internet | Reacción | Notas |
 |---|---|---|---|
 | **🎤 Escuchar instrumentos y voz** (recomendado) | No | ~0,3 s | Compara la armonía que capta el micrófono con la huella del audio de referencia. Por defecto **en orden**: la letra solo avanza, verso por verso, al ritmo de la banda (acelere, frene, pare o toque en otro tono). Opción **libre**: busca en toda la canción (repeticiones y saltos), pero se confunde con partes que suenan igual. |
-| ▶ Ensayo con audio | No | Inmediata | No usa el micrófono: reproduce el audio guardado y la letra va con él. Solo para ensayar. |
+| ▶ Pista sin voz | No | Inmediata | Botón en Inicio si la canción tiene pista: la reproduce y la letra va con ella (para cantar sin banda). |
 | Voz · navegador | Sí | ~0,5–1 s | Web Speech API (Chrome envía el audio a Google). Mejor sin música fuerte. |
 | Voz · Whisper local | Solo la 1.ª vez (~40 MB) | 1–2 s | Corre en el dispositivo. |
 | Voz · fonético | Solo la 1.ª vez (~320 MB) | 1–2 s | Experimental, mejor en computador. |
@@ -111,8 +127,9 @@ Los versos que el reporte marca como «claros» aciertan a ≤ 1 s el 95 % de la
 ```
 Canto-voz.html        página (solo estructura)
 css/app.css           estilos
-js/app.js             interfaz: canciones, repertorios, ajustes
-js/modes.js           modos de seguimiento (micrófono: música o voz; ensayo con audio)
+js/app.js             interfaz: secciones Inicio, Biblioteca, Repertorios y Configuración
+js/modes.js           modos de seguimiento (micrófono: música o voz; pista o grabación)
+js/pista.js           empareja la pista sin voz con la original (DTW sobre la huella)
 js/music-engine.js    huella musical y seguidor (sin dependencias)
 js/capture.js         micrófono a 16 kHz con AudioWorklet
 js/capture-worklet.js procesador de audio (filtro + remuestreo)
@@ -126,7 +143,7 @@ js/align.js           tiempos de los versos desde el audio + revisión de la let
 js/pptx.js            exportar el repertorio a PowerPoint (OOXML + ZIP propios)
 asr-worker.js         Whisper / fonético / alineación en un worker (nombre: whisper|phones|align|align-precise)
 sw.js                 funcionamiento sin Internet
-tests/                pruebas: motor musical (canciones sintéticas), alineación (transcripción real de Whisper) y PowerPoint
+tests/                pruebas: motor musical (canciones sintéticas), alineación (transcripción real de Whisper), pista sin voz y PowerPoint
 ```
 
 ## Pruebas

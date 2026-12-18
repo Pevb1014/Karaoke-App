@@ -6,6 +6,7 @@ import { MicCapture } from './capture.js';
 import { FeatureExtractor, Smoother, Follower, VerseCursor, SeqFollower, SeqCursor, N, HOP, HOP_S, unpack } from './music-engine.js';
 import { findMatch } from './text-match.js';
 import { locatePhones } from './phones.js';
+import { mapTime } from './pista.js';
 
 const clock = () => performance.now();
 const fmt = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
@@ -101,27 +102,42 @@ export class MusicMode {
 }
 
 /* ── Pista: reproduce el MP3 guardado; la letra va exacta ──────────── */
+// Con `pista: true` reproduce la pista sin voz y traduce su tiempo al de la
+// grabación original (los tiempos de los versos son de la original).
 export class TrackMode {
-  constructor(app, player) { this.app = app; this.player = player; this.running = false; this.url = null; this.loop = this.loop.bind(this); }
-  get ready() { return this.app.hasMarks(); }
-  why() { return this.app.hasMarks() ? '' : 'Faltan los tiempos de los versos de esta canción.'; }
+  constructor(app, player, { pista = false } = {}) { this.app = app; this.player = player; this.pista = pista; this.running = false; this.url = null; this.loop = this.loop.bind(this); }
+  get ready() { return this.app.hasMarks() && (!this.pista || !!this.app.song?.hasPista); }
+  why() { return !this.app.hasMarks() ? 'Faltan los tiempos de los versos de esta canción.' : this.pista && !this.app.song?.hasPista ? 'Esta canción no tiene pista sin voz.' : ''; }
   async load() {
     const s = this.app.song;
     if (this.url) { URL.revokeObjectURL(this.url); this.url = null; }
-    const blob = s?.id ? await this.app.getAudio(s.id) : null;
+    const blob = s?.id ? await this.app.getAudio(this.pista ? s.id + '#pista' : s.id) : null;
+    if (this.pista && !blob) throw Object.assign(new Error('No se encontró la pista guardada. Vuelve a cargarla en Biblioteca.'), { code: 'nopista' });
     this.silent = !blob;
     if (blob) { this.url = URL.createObjectURL(blob); this.player.src = this.url; }
     else this.player.removeAttribute('src');
     this.t0 = 0; this.offset = 0;
   }
-  now() { return this.silent ? this.offset + (this.t0 ? (clock() - this.t0) / 1000 : 0) : this.player.currentTime; }
+  now() {
+    if (this.silent) return this.offset + (this.t0 ? (clock() - this.t0) / 1000 : 0);
+    const s = this.app.song;
+    return this.pista ? mapTime(s.pistaMap, s.pistaStep, this.player.currentTime) : this.player.currentTime;
+  }
+  /** Segundo de la pista en que suena el segundo `t` de la original. */
+  toTrack(t) {
+    const s = this.app.song, m = s.pistaMap;
+    if (!this.pista || !m?.length) return t;
+    let k = 0; while (k + 1 < m.length && m[k + 1] <= t) k++;
+    const a = m[k], b = m[k + 1] ?? a + s.pistaStep;
+    return (k + (b > a ? Math.min(1, Math.max(0, (t - a) / (b - a))) : 0)) * s.pistaStep;
+  }
   async start() {
     if (!this.ready) { this.app.say(this.why(), true); return false; }
     await this.load();
     this.running = true;
     this.cursor = new VerseCursor(this.app.song.marks, { lead: this.app.settings.lead });
     await this.seek(this.app.index, true);
-    this.app.say(this.silent ? 'Sin audio guardado: avance por tiempos (ensayo).' : 'Reproduciendo la pista.');
+    this.app.say(this.silent ? 'Sin audio guardado: avance por tiempos (ensayo).' : this.pista ? 'Sonando la pista sin voz: la letra la sigue.' : 'Reproduciendo la grabación.');
     requestAnimationFrame(this.loop);
     return true;
   }
@@ -134,7 +150,7 @@ export class TrackMode {
     const target = index > 0 ? Math.max(0, this.app.song.marks[index] - 0.6) : 0;
     this.cursor?.set(index);
     if (this.silent) { this.offset = target; this.t0 = clock(); }
-    else { this.player.currentTime = target; if (autoplay) await this.play(); }
+    else { this.player.currentTime = this.toTrack(target); if (autoplay) await this.play(); }
   }
   loop() {
     if (!this.running) return;
@@ -142,7 +158,7 @@ export class TrackMode {
     const v = this.cursor.verseAt(t + lead);
     if (v !== this.app.index) { this.cursor.set(v); this.app.follow(v, { source: 'track' }); }
     this.app.progress(this.cursor.progress(t));
-    this.app.status((this.silent ? 'Ensayo · ' : 'Pista · ') + fmt(t), 'live');
+    this.app.status((this.silent ? 'Ensayo · ' : this.pista ? 'Pista · ' : 'Grabación · ') + fmt(this.silent ? t : this.player.currentTime), 'live');
     const end = this.silent ? this.app.song.marks.at(-1) + 6 : null;
     if ((this.silent && t > end) || (!this.silent && this.player.ended)) { this.running = false; this.app.songEnded(); return; }
     requestAnimationFrame(this.loop);

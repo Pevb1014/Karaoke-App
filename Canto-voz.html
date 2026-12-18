@@ -18,92 +18,30 @@
   <h1>Canto en vivo</h1>
   <div class="status" aria-live="polite"><i class="dot" id="dot"></i><span id="status">Cargando…</span></div>
   <span id="netBadge" class="badge">En línea</span>
-  <button id="panelBtn" aria-expanded="false" aria-controls="panel">Canción y ajustes</button>
 </header>
 
-<main class="layout">
-<aside id="panel" aria-label="Canción y ajustes">
+<nav class="tabs" aria-label="Secciones">
+  <button data-view="inicio" aria-current="page"><span aria-hidden="true">🎤</span>Inicio</button>
+  <button data-view="biblioteca"><span aria-hidden="true">🎵</span>Biblioteca</button>
+  <button data-view="repertorios"><span aria-hidden="true">📋</span>Repertorios</button>
+  <button data-view="config"><span aria-hidden="true">⚙️</span>Configuración</button>
+</nav>
 
-  <details open class="card"><summary>Canción</summary>
-    <div class="field"><label for="title">Título</label><input id="title" maxlength="250" placeholder="Nombre de la canción"></div>
-    <div class="field"><label for="artist">Artista (opcional)</label><input id="artist" maxlength="250"></div>
-    <div class="field"><label for="lyrics">Letra · un verso por línea</label><textarea id="lyrics" spellcheck="false" rows="9"></textarea></div>
-    <div class="row"><button id="saveSong" class="primary">Guardar</button><button id="newSong">Nueva</button><button id="findLyrics" title="Busca en LRCLIB por título y artista">Buscar letra</button></div>
-    <p class="note" id="songStatus" aria-live="polite"></p>
-    <ul id="lyricsResults" class="list" hidden></ul>
-  </details>
+<main class="views">
 
-  <details open class="card"><summary>Audio de la canción (MP3)</summary>
-    <p class="note">Carga la grabación de la misma versión que van a tocar. Se crea una huella musical (unos KB) para seguir a la banda sin Internet. Si la app encuentra la letra con tiempos en LRCLIB, la sincroniza sola.</p>
-    <div class="field"><label for="audioFile">Archivo de audio (MP3, M4A, WAV…)</label><input type="file" id="audioFile" accept="audio/*,.mp3,.m4a,.wav,.ogg,.flac"></div>
-    <label class="check"><input type="checkbox" id="keepAudio" checked> Guardar el audio en el dispositivo (para revisar los tiempos y ensayar)</label>
-    <p class="note" id="audioStatus" aria-live="polite"></p>
-    <p class="note" id="playerNote" hidden>Este reproductor es solo para revisar los tiempos: la letra sigue al audio que suena aquí. Para el uso en vivo pulsa <b>🎤 Escuchar</b>: la app no reproduce nada y sigue lo que capta el micrófono.</p>
-    <audio id="player" controls preload="metadata" hidden></audio>
-    <div class="field"><p class="note"><b>¿No tienes el archivo?</b> Grábala con el micrófono: ponla en otro aparato (YouTube, Spotify, radio) o grábala en el ensayo con la banda. Mientras graba puedes marcar cada verso con «Marcar verso» o la tecla M.</p>
-      <div class="row"><button id="recordRef">Grabar con el micrófono</button></div></div>
-  </details>
-
-  <details class="card" id="marksCard"><summary>Tiempos de los versos</summary>
-    <div class="row"><button id="autoMarks" class="primary">✨ Sacar tiempos del audio</button></div>
-    <p class="note" id="autoStatus">Escucha el audio de la canción, ubica cada verso y revisa la letra. Sin Internet; la primera vez descarga un modelo de 76 MB.</p>
-    <div id="autoReport" class="report" hidden></div>
-    <p class="note" id="marksStatus"></p>
-    <p id="nextToMark" class="nextLine"></p>
-    <div class="row"><button id="markBtn" class="primary" title="Tecla M">Marcar verso (M)</button><button id="undoMark">Deshacer</button><button id="clearMarks">Borrar</button></div>
-    <div class="row"><span class="note grow">Corregir todos:</span><button id="shiftEarlier">−0,2 s</button><button id="shiftLater">+0,2 s</button></div>
-    <p class="note">A mano: reproduce el audio y pulsa «Marcar» al comenzar cada verso. Sin audio, el primer toque inicia un cronómetro (ensayo).</p>
-    <details><summary>Pegar tiempos LRC</summary>
-      <textarea id="lrcText" rows="4" placeholder="[00:12.50] Primer verso"></textarea>
-      <button id="lrcApply">Usar estos tiempos</button>
-    </details>
-  </details>
-
-  <details open class="card"><summary>Seguimiento</summary>
-    <div class="field"><label for="engine">Cómo seguir la letra</label>
-      <select id="engine">
-        <option value="music">🎤 Escuchar instrumentos y voz (sin Internet)</option>
-        <option value="voice">🎤 Escuchar solo la voz · navegador (con Internet)</option>
-        <option value="whisper">🎤 Escuchar solo la voz · Whisper (~40 MB)</option>
-        <option value="phones">🎤 Escuchar solo la voz · fonético (~320 MB)</option>
-        <option value="track">▶ Ensayo: reproducir el audio (sin micrófono)</option>
-      </select></div>
-    <p class="note" id="engineInfo"></p>
-    <div class="field" data-for="music"><label for="key">Tono de la banda</label>
-      <select id="key"><option value="auto">Detectar solo</option><option value="0">Igual que la grabación</option></select></div>
-    <div class="field" data-for="music"><label for="order">Cómo avanza la letra</label>
-      <select id="order"><option value="order">En orden: solo hacia adelante, al ritmo de la banda (recomendado)</option><option value="free">Libre: busca en toda la canción (sigue repeticiones y saltos)</option></select></div>
-    <p class="note" data-for="music" id="orderInfo"></p>
-    <div class="field" data-for="music track"><label for="lead">Anticipación del verso: <output id="leadOut"></output></label>
-      <input type="range" id="lead" min="0" max="1.5" step="0.05"></div>
-    <label class="check"><input type="checkbox" id="autoNext"> Pasar sola a la siguiente canción del repertorio</label>
-    <div class="field" data-for="voice whisper phones"><label for="lang">Idioma de la voz</label>
-      <select id="lang"><option value="es-CO">Español (Colombia)</option><option value="es-MX">Español (México)</option><option value="es-ES">Español (España)</option><option value="en-US">Inglés</option><option value="pt-BR">Portugués</option></select></div>
-    <p class="note">Teclas: ← → verso · Ctrl + ← → canción · Espacio seguir/detener · F pantalla completa. Funcionan con pedales Bluetooth que envían flechas o Re Pág / Av Pág.</p>
-  </details>
-
-  <details class="card"><summary>Pruebas sin micrófono</summary>
-    <div class="field"><label for="simulation">Escribe parte de un verso</label><div class="row"><input id="simulation" class="grow"><button id="simulate">Probar</button></div></div>
-    <div class="field"><label for="testFile">Probar el seguimiento musical con otra grabación</label><input type="file" id="testFile" accept="audio/*"><button id="testRun">Analizar grabación</button></div>
-    <div class="debug"><p class="note">Últimas palabras detectadas</p><p id="heard">—</p><p id="match" class="note">Sin coincidencias todavía.</p></div>
-  </details>
-
-  <details class="card" id="offlineCard"><summary>Usar sin Internet</summary>
-    <ul class="checks" id="offlineList"><li>Comprobando…</li></ul>
-    <div class="row"><button id="prepareOffline" class="primary">Dejar todo listo sin Internet</button><button id="installBtn" hidden>Instalar app</button></div>
-    <p class="note" id="offlineInfo"></p>
-    <p class="note">Sin Internet funcionan: abrir la app, tus canciones y repertorios, 🎤 Escuchar instrumentos y voz, el ensayo con audio, sacar tiempos del audio y Whisper (si ya se descargaron). Necesitan Internet: buscar letras en LRCLIB, la voz del navegador y la primera descarga de cada modelo.</p>
-  </details>
-</aside>
-
-<section class="stageArea" id="stageArea">
+<!-- ═════════════ INICIO: solo cantar ═════════════ -->
+<section class="view stageArea" id="view-inicio" aria-label="Inicio">
   <nav class="repnav" aria-label="Repertorio">
     <button id="songPrev" aria-label="Canción anterior">‹</button>
-    <button id="openRep"><span id="repLabel">Repertorio</span> <span id="repCount"></span></button>
+    <label class="repPick"><span class="sr">Repertorio</span><select id="homeRep" aria-label="Repertorio activo"></select><span id="repCount"></span></label>
     <button id="songNext" aria-label="Canción siguiente">›</button>
   </nav>
   <div class="stage" id="stage">
     <p class="songTitle" id="songTitle"></p>
+    <div class="empty" id="homeEmpty" hidden>
+      <p id="homeEmptyText">Aún no tienes canciones.</p>
+      <button class="primary" id="homeEmptyBtn">Ir a Biblioteca</button>
+    </div>
     <div class="sequence" id="seq" aria-live="polite">
       <p class="line prev" id="l0"></p>
       <p class="line now" id="l1"></p>
@@ -121,40 +59,167 @@
     <button id="prev" aria-label="Verso anterior">←</button>
     <button id="follow" class="primary">🎤 Escuchar</button>
     <button id="next" aria-label="Verso siguiente">→</button>
+    <button id="pistaBtn" hidden title="Reproduce la pista sin voz y la letra la sigue (sin banda)">▶ Pista</button>
     <button id="viewBtn" aria-pressed="false">Letra completa</button>
     <button id="fullBtn">Pantalla completa</button>
     <label class="size">Texto <input type="range" id="font" min="20" max="110"></label>
   </div>
   <div class="foot"><span id="count"></span><div class="progress"><span id="bar"></span></div><span class="meter" id="micMeter" hidden title="Nivel del micrófono"><i id="micLevel"></i></span><span id="modeBadge"></span></div>
 </section>
-</main>
 
-<dialog id="repDialog" aria-labelledby="repHeading">
-  <div class="dhead"><h2 id="repHeading">Repertorios y biblioteca</h2><button id="closeRep" aria-label="Cerrar">✕</button></div>
-  <div class="dbody">
-    <section>
-      <div class="row"><select id="repSelect" class="grow" aria-label="Repertorio"></select><button id="renameRep">Renombrar</button><button id="deleteRep">Eliminar</button></div>
-      <div class="row"><input id="newRep" class="grow" placeholder="Nuevo repertorio" aria-label="Nombre del nuevo repertorio" maxlength="100"><button id="createRep">Crear</button></div>
-      <ol id="repList" class="list"></ol>
-      <div class="row"><button id="addCurrent">Agregar canción actual</button><button id="addMp3">Agregar MP3…</button><input type="file" id="mp3Files" accept="audio/*,.mp3,.m4a" multiple hidden></div>
-    </section>
-    <section>
-      <h3>Biblioteca</h3>
-      <input id="libFilter" placeholder="Filtrar canciones guardadas" aria-label="Filtrar biblioteca">
-      <ul id="libList" class="list"></ul>
-    </section>
-    <section>
-      <h3>Buscar letras (LRCLIB)</h3>
+<!-- ═════════════ BIBLIOTECA: qué se canta ═════════════ -->
+<section class="view page" id="view-biblioteca" aria-label="Biblioteca" hidden>
+  <div id="libHome" class="pagebody">
+    <h2>Biblioteca</h2>
+    <div class="row"><button id="newSong" class="primary">+ Nueva canción</button><button id="addMp3">Agregar MP3 (varios)…</button><input type="file" id="mp3Files" accept="audio/*,.mp3,.m4a" multiple hidden></div>
+    <p id="libStatus" class="note" aria-live="polite"></p>
+    <details class="card" id="searchCard"><summary>Buscar canción en internet (LRCLIB)</summary>
       <form id="searchForm" class="row"><input id="query" class="grow" placeholder="Título o artista" required maxlength="180" aria-label="Título o artista"><button type="submit">Buscar</button></form>
       <p class="note" id="searchStatus">Gratis, requiere Internet. Muchas letras traen los tiempos de cada verso.</p>
       <ul id="searchList" class="list"></ul>
-    </section>
-    <p id="repStatus" class="note" aria-live="polite"></p>
-    <div class="row"><select id="pptxPer" class="grow" aria-label="Letra por diapositiva"><option value="stanza">Estrofa completa por diapositiva</option><option value="line">Un renglón grande por diapositiva</option></select><button id="exportPptx" class="primary" title="Plan B por si falla el seguimiento">Exportar a PowerPoint</button></div>
-    <p class="note">PowerPoint de respaldo: la estrofa entera (hasta 4 renglones) con el renglón que se canta resaltado, o un renglón grande. Cada canción espera un clic para empezar; si tiene tiempos, los versos pasan solos al ritmo de la grabación (un clic adelanta, ← retrocede) y el último verso espera un clic. PowerPoint no escucha: si la banda va distinto, corrige con el clic.</p>
-    <div class="row"><button id="exportRep">Exportar repertorio</button><button id="importRep">Importar</button><input type="file" id="importFile" accept=".json,application/json" hidden></div>
+    </details>
+    <input id="libFilter" placeholder="Buscar en mis canciones" aria-label="Buscar en mis canciones">
+    <ul id="libList" class="list tall"></ul>
   </div>
-</dialog>
+
+  <div id="songEditor" class="pagebody" hidden>
+    <div class="row edhead"><button id="backToLib" class="ghost">‹ Biblioteca</button><h2 id="edTitle" class="grow">Canción</h2></div>
+    <div class="row"><button id="singSong" class="primary">🎤 Cantar esta canción</button><select id="addToRepSel" class="grow" aria-label="Agregar a un repertorio"></select></div>
+    <p class="note" id="edStatus" aria-live="polite"></p>
+
+    <details open class="card" id="lyricsCard"><summary>1 · Letra</summary>
+      <div class="field"><label for="title">Título</label><input id="title" maxlength="250" placeholder="Nombre de la canción"></div>
+      <div class="field"><label for="artist">Artista (opcional)</label><input id="artist" maxlength="250"></div>
+      <div class="field"><label for="lyrics">Letra · un verso por línea</label><textarea id="lyrics" spellcheck="false" rows="9"></textarea></div>
+      <div class="row"><button id="saveSong" class="primary">Guardar</button><button id="findLyrics" title="Busca en LRCLIB por título y artista">Buscar letra en internet</button></div>
+      <p class="note" id="songStatus" aria-live="polite"></p>
+      <ul id="lyricsResults" class="list" hidden></ul>
+    </details>
+
+    <details open class="card" id="audioCard"><summary>2 · Audios</summary>
+      <h3>Grabación original (con voz)</h3>
+      <p class="note">La misma versión que van a tocar. Con ella la app sigue a la banda por el micrófono y saca los tiempos de los versos. Si LRCLIB tiene la letra con tiempos, se sincroniza sola.</p>
+      <div class="field"><label for="audioFile">Archivo de audio (MP3, M4A, WAV…)</label><input type="file" id="audioFile" accept="audio/*,.mp3,.m4a,.wav,.ogg,.flac"></div>
+      <p class="note" id="audioStatus" aria-live="polite"></p>
+      <div class="field"><p class="note"><b>¿No tienes el archivo?</b> Grábala con el micrófono: ponla en otro aparato o grábala en el ensayo. Mientras graba puedes marcar cada verso (tecla M).</p>
+        <div class="row"><button id="recordRef">Grabar con el micrófono</button></div></div>
+      <h3>Pista sin voz (opcional)</h3>
+      <p class="note">Para cantar sin banda: en Inicio aparece <b>▶ Pista</b>, que la reproduce y la letra la sigue sola. La app la empareja con la original, así que puede durar distinto o estar en otro tono.</p>
+      <div class="field"><label for="pistaFile">Archivo de la pista</label><input type="file" id="pistaFile" accept="audio/*,.mp3,.m4a,.wav,.ogg,.flac"></div>
+      <div class="row"><button id="removePista" hidden>Quitar la pista</button></div>
+      <p class="note" id="pistaStatus" aria-live="polite"></p>
+    </details>
+
+    <details class="card" id="marksCard"><summary>3 · Tiempos de los versos</summary>
+      <div class="row"><button id="autoMarks" class="primary">✨ Sacar tiempos del audio</button></div>
+      <p class="note" id="autoStatus">Escucha el audio de la canción, ubica cada verso y revisa la letra. Sin Internet; la primera vez descarga un modelo de 76 MB.</p>
+      <div id="autoReport" class="report" hidden></div>
+      <p class="note" id="marksStatus"></p>
+      <p id="nextToMark" class="nextLine"></p>
+      <div class="row"><button id="markBtn" class="primary" title="Tecla M">Marcar verso (M)</button><button id="undoMark">Deshacer</button><button id="clearMarks">Borrar</button></div>
+      <div class="row"><span class="note grow">Corregir todos:</span><button id="shiftEarlier">−0,2 s</button><button id="shiftLater">+0,2 s</button></div>
+      <p class="note">A mano: reproduce el audio (abajo, en «Ensayar») y pulsa «Marcar» al comenzar cada verso. Sin audio, el primer toque inicia un cronómetro.</p>
+      <details><summary>Pegar tiempos LRC</summary>
+        <textarea id="lrcText" rows="4" placeholder="[00:12.50] Primer verso"></textarea>
+        <button id="lrcApply">Usar estos tiempos</button>
+      </details>
+    </details>
+
+    <details open class="card" id="rehearseCard"><summary>4 · Ensayar</summary>
+      <p class="note" id="playerNote">Reproduce la grabación original: la letra la acompaña en «Inicio» con los tiempos guardados. Sirve para comprobar los tiempos; no usa el micrófono.</p>
+      <audio id="player" controls preload="metadata" hidden></audio>
+      <p class="note" id="noPlayer">No hay audio guardado de esta canción.</p>
+    </details>
+
+    <div class="row danger"><button id="deleteSong">Eliminar esta canción</button></div>
+  </div>
+</section>
+
+<!-- ═════════════ REPERTORIOS: en qué orden ═════════════ -->
+<section class="view page" id="view-repertorios" aria-label="Repertorios" hidden>
+  <div class="pagebody">
+    <h2>Repertorios</h2>
+    <div class="row"><select id="repSelect" class="grow" aria-label="Repertorio"></select><button id="renameRep">Renombrar</button><button id="deleteRep">Eliminar</button></div>
+    <div class="row"><input id="newRep" class="grow" placeholder="Nuevo repertorio" aria-label="Nombre del nuevo repertorio" maxlength="100"><button id="createRep">Crear</button></div>
+    <div class="row"><button id="singRep" class="primary">🎤 Cantar este repertorio</button></div>
+    <p id="repStatus" class="note" aria-live="polite"></p>
+    <h3>Canciones en orden</h3>
+    <ol id="repList" class="list tall"></ol>
+    <details class="card" id="repAddCard"><summary>+ Agregar canciones de la biblioteca</summary>
+      <input id="repAddFilter" placeholder="Buscar en mis canciones" aria-label="Buscar canciones para agregar">
+      <ul id="repAddList" class="list"></ul>
+    </details>
+    <details class="card"><summary>PowerPoint (plan B)</summary>
+      <div class="row"><select id="pptxPer" class="grow" aria-label="Letra por diapositiva"><option value="stanza">Estrofa completa por diapositiva</option><option value="line">Un renglón grande por diapositiva</option></select><button id="exportPptx" class="primary">Exportar a PowerPoint</button></div>
+      <p class="note">Por si falla el seguimiento. Cada canción espera un clic para empezar; si tiene tiempos, los versos pasan solos al ritmo de la grabación (un clic adelanta, ← retrocede). PowerPoint no escucha: si la banda va distinto, corrige con el clic.</p>
+    </details>
+    <details class="card"><summary>Compartir este repertorio</summary>
+      <div class="row"><button id="exportRep">Exportar repertorio</button><button id="importRep">Importar repertorio</button><input type="file" id="importFile" accept=".json,application/json" hidden></div>
+      <p class="note">Un archivo pequeño con letras, tiempos y huellas (sin los MP3). En otro celular funciona igual para seguir a la banda.</p>
+    </details>
+  </div>
+</section>
+
+<!-- ═════════════ CONFIGURACIÓN: cómo funciona la app ═════════════ -->
+<section class="view page" id="view-config" aria-label="Configuración" hidden>
+  <div class="pagebody">
+    <h2>Configuración</h2>
+
+    <details open class="card"><summary>Seguimiento</summary>
+      <div class="field"><label for="order">Cómo avanza la letra</label>
+        <select id="order"><option value="order">En orden: solo hacia adelante, al ritmo de la banda (recomendado)</option><option value="free">Libre: busca en toda la canción (sigue repeticiones y saltos)</option></select></div>
+      <p class="note" id="orderInfo"></p>
+      <div class="field"><label for="key">Tono de la banda</label>
+        <select id="key"><option value="auto">Detectar solo</option><option value="0">Igual que la grabación</option></select></div>
+      <div class="field"><label for="lead">Anticipación del verso: <output id="leadOut"></output></label>
+        <input type="range" id="lead" min="0" max="1.5" step="0.05"></div>
+      <label class="check"><input type="checkbox" id="autoNext"> Pasar sola a la siguiente canción del repertorio</label>
+    </details>
+
+    <details class="card"><summary>Pantalla</summary>
+      <div class="field"><label for="fontCfg">Tamaño de la letra: <output id="fontOut"></output></label><input type="range" id="fontCfg" min="20" max="110"></div>
+      <div class="field"><label for="ahead">Versos que se ven después del actual</label>
+        <select id="ahead"><option value="1">1</option><option value="2">2</option><option value="3">3 (recomendado)</option></select></div>
+    </details>
+
+    <details class="card" id="offlineCard"><summary>Descargas y uso sin Internet</summary>
+      <ul class="checks" id="offlineList"><li>Comprobando…</li></ul>
+      <div class="row"><button id="prepareOffline" class="primary">Dejar todo listo sin Internet</button><button id="installBtn" hidden>Instalar app</button></div>
+      <p class="note" id="offlineInfo"></p>
+      <label class="check"><input type="checkbox" id="keepAudio" checked> Guardar los audios en el dispositivo (para sacar tiempos, ensayar y la pista)</label>
+      <p class="note">Sin Internet funcionan: abrir la app, tus canciones y repertorios, 🎤 Escuchar, la pista, sacar tiempos del audio y Whisper (si ya se descargaron). Necesitan Internet: buscar letras en LRCLIB, la voz del navegador y la primera descarga de cada modelo.</p>
+    </details>
+
+    <details class="card"><summary>Respaldo</summary>
+      <div class="row"><button id="backupAll">Guardar copia de todo</button><button id="restoreAll">Restaurar copia</button><input type="file" id="restoreFile" accept=".json,application/json" hidden></div>
+      <p class="note">Copia de todas las canciones (letras, tiempos, huellas) y repertorios en un archivo. Los MP3 no van incluidos por tamaño: guárdalos aparte. Restaurar agrega lo que falte sin borrar nada.</p>
+      <p class="note" id="backupStatus" aria-live="polite"></p>
+    </details>
+
+    <details class="card"><summary>Avanzado</summary>
+      <div class="field"><label for="engine">Qué escucha «🎤 Escuchar»</label>
+        <select id="engine">
+          <option value="music">La música: instrumentos y voz (recomendado, sin Internet)</option>
+          <option value="voice">Solo la voz · navegador (con Internet)</option>
+          <option value="whisper">Solo la voz · Whisper (~40 MB)</option>
+          <option value="phones">Solo la voz · fonético (~320 MB)</option>
+        </select></div>
+      <p class="note" id="engineInfo"></p>
+      <div class="field" data-for="voice whisper phones"><label for="lang">Idioma de la voz</label>
+        <select id="lang"><option value="es-CO">Español (Colombia)</option><option value="es-MX">Español (México)</option><option value="es-ES">Español (España)</option><option value="en-US">Inglés</option><option value="pt-BR">Portugués</option></select></div>
+      <h3>Pruebas sin micrófono</h3>
+      <div class="field"><label for="simulation">Escribe parte de un verso</label><div class="row"><input id="simulation" class="grow"><button id="simulate">Probar</button></div></div>
+      <div class="field"><label for="testFile">Probar el seguimiento con otra grabación de la canción actual</label><input type="file" id="testFile" accept="audio/*"><button id="testRun">Analizar grabación</button></div>
+      <div class="debug"><p class="note">Últimas palabras detectadas</p><p id="heard">—</p><p id="match" class="note">Sin coincidencias todavía.</p></div>
+    </details>
+
+    <details class="card"><summary>Ayuda</summary>
+      <p class="note">Teclas: ← → verso · Ctrl + ← → canción · Espacio escuchar/detener · F pantalla completa · M marcar verso (en Biblioteca). Funcionan con pedales Bluetooth que envían flechas o Re Pág / Av Pág.</p>
+      <p class="note">Uso en vivo: elige el repertorio en Inicio y pulsa 🎤 Escuchar justo antes de que arranque la banda. La letra sigue a la música (con o sin voz, con pausas y cambios de ritmo). Si algo se desfasa, corrige con ← →. Entre canciones se pasa con el botón «Siguiente canción».</p>
+    </details>
+  </div>
+</section>
+</main>
 
 <noscript><p class="fallback">Esta app necesita JavaScript. Ábrela en Chrome, Edge o Safari.</p></noscript>
 <script type="module" src="./js/app.js"></script>
