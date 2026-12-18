@@ -88,3 +88,19 @@ test('estrofa por diapositiva: el renglón actual resaltado y aviso de la siguie
   assert.match(slide(5), /Sigue: cuatro/);                  // último de la estrofa
   assert.match(slide(7), /Fin del repertorio/);
 });
+test('estática: varias estrofas por diapositiva, sin tiempos', async () => {
+  const { packStanzas, staticSize } = await import('../js/pptx.js');
+  assert.deepEqual(packStanzas([[1, 2, 3, 4], [5, 6, 7], [8, 9], [10, 11, 12, 13]]).map(p => p.flat().length), [7, 6]);
+  assert.ok(staticSize(['corto'], 0) > staticSize(Array(8).fill('corto'), 1));   // más renglones, letra más chica
+  const lines = Array.from({ length: 12 }, (_, i) => 'renglón ' + (i + 1));
+  const r = buildPptx([{ title: 'X', lines, marks: lines.map((_, i) => 5 + i * 3) }, { title: 'Y', lines: ['a'], marks: null }], { perSlide: 'static' });
+  assert.equal(r.timed, 0);
+  const f = unzip(r.bytes), slide = i => f[`ppt/slides/slide${i}.xml`];
+  // índice · portada X · 12 renglones en estrofas de 4 → 2 diapositivas (8 + 4) · portada Y · 1 · fin
+  assert.equal(r.slides, 1 + 1 + 2 + 1 + 1 + 1);
+  assert.match(slide(3), /renglón 1<.*renglón 8</s);
+  assert.equal((slide(3).match(/renglón 9</g) || []).length, 1);   // solo en «Sigue: …»
+  assert.match(slide(3), /Sigue: renglón 9/);
+  assert.match(slide(4), /Siguiente canción: Y/);
+  for (const i of [3, 4]) assert.doesNotMatch(slide(i), /advTm/);
+});

@@ -163,6 +163,36 @@ function stanzaSlide(song, group, cur, advMs, foot, after) {
   ], advMs);
 }
 
+/* ── Estática: varias estrofas por diapositiva, sin tiempos ── */
+const STATIC_LINES = 8;
+/** Junta estrofas completas en diapositivas de hasta `max` renglones. */
+export function packStanzas(groups, max = STATIC_LINES) {
+  const out = [];
+  for (const g of groups) {
+    const cur = out.at(-1);
+    if (cur && cur.flat().length + g.length <= max) cur.push(g); else out.push([g]);
+  }
+  return out;
+}
+/** Tamaño que cabe a lo ancho (renglón más largo) y a lo alto (renglones y
+ *  espacios entre estrofas), en centésimas de punto. */
+export function staticSize(lines, gaps) {
+  const n = Math.max(...lines.map(t => String(t).length)) * 1.05;
+  const byWidth = n <= 26 ? 5400 : n <= 32 ? 4800 : n <= 37 ? 4200 : n <= 44 ? 3600 : n <= 52 ? 3000 : n <= 65 ? 2600 : 2200;
+  const byHeight = Math.floor(5.45 * 72 / (1.2 * lines.length + 0.75 * gaps)) * 100;
+  return Math.max(1800, Math.min(byWidth, byHeight));
+}
+function staticSlide(song, slideGroups, foot, after) {
+  const all = slideGroups.flat(), size = staticSize(all, slideGroups.length - 1);
+  const paras = slideGroups.flatMap((g, gi) => g.map((text, k) => ({ text, color: COLORS.now, space: k ? Math.round(size * 0.2) : gi ? Math.round(size * 0.9) : 0 })));
+  return slideXml([
+    ['Canción', box(0.25 * EMU, 0.5 * EMU), song.title || '', { size: 1600, color: COLORS.small }],
+    ['Letra', box(0.8 * EMU, 5.45 * EMU), paras, { size }],
+    ['Después', box(6.25 * EMU, 0.55 * EMU), after || '', { size: 2000, color: COLORS.small, italic: true }],
+    ['Pie', box(6.85 * EMU, 0.45 * EMU), foot, { size: 1400, color: COLORS.small }],
+  ], null);
+}
+
 /**
  * @param {{title:string, artist?:string, lines:string[], marks?:number[]|null}[]} songs
  * @param {{name?:string, lead?:number, perSlide?:'stanza'|'line'}} opts
@@ -177,10 +207,18 @@ export function buildPptx(songs, { name = 'Repertorio', lead = 0.45, perSlide = 
   songs.forEach((song, k) => {
     targets['song:' + k] = slides.length + 1;
     const lines = song.lines.filter(Boolean), marks = song.marks?.length === lines.length ? song.marks : null;
-    if (marks) timed++;
+    if (marks && perSlide !== 'static') timed++;
     const nextTitle = songs[k + 1]?.title;
     slides.push(titleSlide({ ...song, lines }, k + 1, songs.length));
     const endText = nextTitle ? 'Siguiente canción: ' + nextTitle : 'Fin del repertorio';
+    if (perSlide === 'static') {
+      const pages = packStanzas(stanzas(lines, marks).map(g => g.map(i => lines[i])));
+      pages.forEach((pg, pi) => {
+        const after = pi === pages.length - 1 ? endText : 'Sigue: ' + pages[pi + 1][0][0];
+        slides.push(staticSlide(song, pg, `${pi + 1} / ${pages.length}`, after));
+      });
+      return;
+    }
     if (perSlide === 'stanza') {
       // Una diapositiva por renglón (para que el tiempo de cada uno funcione),
       // pero cada una muestra la estrofa entera con el renglón actual resaltado.

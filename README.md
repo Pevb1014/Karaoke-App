@@ -33,7 +33,8 @@ Entre canciones se pasa **con botón**: al final de cada una aparece **Siguiente
 
 **Repertorios → PowerPoint (plan B)** descarga un `.pptx` con todo el repertorio, en orden:
 
-- A elegir: **la estrofa completa** (hasta 4 renglones, el que se canta resaltado en blanco y los ya cantados apagados) o **un renglón grande** con el siguiente más pequeño. Las estrofas se arman con los tiempos (una pausa o un instrumental largo empieza estrofa nueva); sin tiempos, de a 4 renglones.
+- A elegir: **la estrofa completa** (hasta 4 renglones, el que se canta resaltado en blanco y los ya cantados apagados) o **un renglón grande** con el siguiente más pequeño.
+- O **estática**: varias estrofas completas por diapositiva (hasta 8 renglones, normalmente 2 estrofas), sin tiempos ni resaltado, para pasarlas con el control, el teclado o un toque. Abajo avisa cómo empieza la siguiente diapositiva. Las estrofas se arman con los tiempos (una pausa o un instrumental largo empieza estrofa nueva); sin tiempos, de a 4 renglones.
 - Con 2 o más canciones, la primera diapositiva es un **índice**: tocar una canción salta a su portada (sirve si la banda cambia el orden). Cada diapositiva tiene un botón **☰ Canciones** para volver al índice en cualquier momento.
 - Cada canción empieza con una portada con el botón **► Empezar** (pulsarlo cuando arranca la banda). Tocar en otro lado no avanza, para no pasarla sin querer; el teclado (→, Av Pág) y los controles remotos sí.
 - Si la canción tiene tiempos de versos, los versos **pasan solos** al ritmo de la grabación; un clic (o un control remoto) adelanta y ← retrocede.

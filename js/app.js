@@ -1151,7 +1151,7 @@ async function addFound(s) {
   note('edStatus', 'Agregada «' + s.title + '»' + (s.marks ? ' con tiempos.' : '.') + ' Carga su MP3 (2 · Audios) para seguir a la banda en vivo.', 'ok');
 }
 // Exportar / importar (incluye tiempos y huella; el audio no, por tamaño).
-// Plan B: el repertorio como PowerPoint (una diapositiva por verso).
+// Plan B: el repertorio como PowerPoint (por verso con tiempos, o estático por estrofas).
 $('exportPptx').onclick = () => {
   const set = activeSet(), byId = new Map(app.library.map(s => [s.id, s]));
   const songs = set.songIds.map(id => byId.get(id)).filter(Boolean).map(s => {
@@ -1163,8 +1163,8 @@ $('exportPptx').onclick = () => {
   const blob = new Blob([r.bytes], { type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' }), a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = (set.name.replace(/[^\p{L}\p{N} _-]/gu, '_') || 'repertorio') + '.pptx'; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-  const untimed = songs.length - r.timed;
-  note('repStatus', `PowerPoint listo: ${songs.length} canciones, ${r.slides} diapositivas.` + (untimed ? ` ${untimed} sin tiempos de versos: esas avanzan solo con clic.` : ' Todas avanzan solas con los tiempos.'), 'ok');
+  const untimed = songs.length - r.timed, fixed = $('pptxPer').value === 'static';
+  note('repStatus', `PowerPoint listo: ${songs.length} canciones, ${r.slides} diapositivas.` + (fixed ? ' Se pasan con el control, el teclado o un toque.' : untimed ? ` ${untimed} sin tiempos de versos: esas avanzan solo con clic.` : ' Todas avanzan solas con los tiempos.'), 'ok');
 };
 $('exportRep').onclick = () => {
   const set = activeSet(), byId = new Map(app.library.map(s => [s.id, s]));
