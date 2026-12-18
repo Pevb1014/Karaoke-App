@@ -31,9 +31,10 @@ test('índice, una portada por canción, intro, un verso por diapositiva y cierr
   const f = unzip(r.bytes);
   const slide = i => f[`ppt/slides/slide${i}.xml`], rels = i => f[`ppt/slides/_rels/slide${i}.xml.rels`];
   const adv = i => slide(i).match(/<p:transition[^>]*>/)[0];
-  assert.match(adv(1), /advClick="1"\/>/);                 // índice: espera
-  assert.match(adv(2), /advClick="1"\/>/);                 // portada: espera clic
+  assert.match(adv(1), /advClick="0"\/>/);                 // índice: solo los botones
+  assert.match(adv(2), /advClick="0"\/>/);                 // portada: solo «▶ Empezar»
   assert.doesNotMatch(adv(2), /advTm/);
+  assert.match(slide(2), /hlinkshowjump\?jump=nextslide.*►  Empezar/s);
   assert.match(adv(3), /advTm="5500"/);                    // intro: 6 − 0,5 s
   assert.match(adv(4), /advTm="4000"/);                    // verso 1 dura 4 s
   assert.match(adv(5), /advTm="4500"/);

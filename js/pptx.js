@@ -3,8 +3,9 @@
 // Es el «plan B» por si falla el seguimiento: muestra la estrofa entera
 // (hasta 4 renglones) con el renglón que se canta resaltado; o, si se
 // prefiere, un renglón grande y el siguiente más pequeño.
-//  - Cada canción empieza con una portada que ESPERA un clic (o el control
-//    remoto): se pulsa cuando arranca la banda.
+//  - Cada canción empieza con una portada con un botón «► Empezar»: se
+//    pulsa cuando arranca la banda (tocar en otro lado no avanza; el
+//    teclado y el control remoto sí).
 //  - Si la canción tiene tiempos, los versos pasan solos al ritmo de la
 //    grabación; un clic adelanta y ← retrocede, por si la banda va
 //    distinto.
@@ -48,7 +49,8 @@ let shapeId = 1, slideLinks = [];
 function textBox(name, { x, y, w, h }, text, { size, color, bold = false, italic = false, anchor = 'ctr', link = null, fill = null, line = null, align = 'ctr' }) {
   const id = ++shapeId;
   let click = '';
-  if (link) { slideLinks.push(link); click = `<a:hlinkClick r:id="rId${slideLinks.length + 1}" action="ppaction://hlinksldjump"/>`; }
+  if (link === 'next') click = '<a:hlinkClick r:id="" action="ppaction://hlinkshowjump?jump=nextslide"/>';
+  else if (link) { slideLinks.push(link); click = `<a:hlinkClick r:id="rId${slideLinks.length + 1}" action="ppaction://hlinksldjump"/>`; }
   const fillXml = fill ? `<a:solidFill><a:srgbClr val="${fill}"/></a:solidFill>` : '<a:noFill/>';
   const lineXml = line ? `<a:ln w="12700"><a:solidFill><a:srgbClr val="${line}"/></a:solidFill></a:ln>` : '';
   return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${esc(name)}">${click}</p:cNvPr><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>`
@@ -62,13 +64,14 @@ function paragraph({ text, color, bold = false, italic = false, space = 0, align
 }
 
 /** @param {number|null} advMs avanzar solo tras estos ms (null: solo con clic) */
-function slideXml(shapes, advMs, { back = true } = {}) {
+function slideXml(shapes, advMs, { back = true, click = true } = {}) {
   shapeId = 1; slideLinks = [];
   // Botón para volver al índice (se agrega al final: queda encima de todo).
   if (back && hasIndex) shapes = [...shapes, ['Índice', { x: 0.15 * EMU, y: H - 0.62 * EMU, w: 1.9 * EMU, h: 0.46 * EMU }, '☰ Canciones', { size: 1400, color: COLORS.small, link: 'index', line: '3A3F52' }]];
   const body = shapes.map(s => textBox(...s)).join('');
   const links = slideLinks;
-  const tr = advMs != null ? `<p:transition advClick="1" advTm="${Math.max(0, Math.round(advMs))}"/>` : '<p:transition advClick="1"/>';
+  // click=false: tocar la pantalla no avanza (solo los botones, el teclado o un control remoto).
+  const tr = advMs != null ? `<p:transition advClick="1" advTm="${Math.max(0, Math.round(advMs))}"/>` : `<p:transition advClick="${click ? 1 : 0}"/>`;
   const xml = XML + `<p:sld ${NS}><p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="${COLORS.bg}"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>`
     + `<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>`
     + body + `</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>${tr}</p:sld>`;
@@ -85,7 +88,7 @@ function indexSlide(songs, name) {
   const size = Math.max(1400, Math.min(2800, Math.round(rowH / EMU * 72 * 0.5) * 100));
   const shapes = [
     ['Repertorio', box(0.35 * EMU, 0.7 * EMU), name || 'Repertorio', { size: 3600, color: COLORS.title, bold: true }],
-    ['Ayuda', box(0.95 * EMU, 0.45 * EMU), 'Toca una canción para ir a ella · un clic en otro lado empieza por la primera', { size: 1400, color: COLORS.small, italic: true }],
+    ['Ayuda', box(0.95 * EMU, 0.45 * EMU), 'Toca una canción para ir a ella', { size: 1400, color: COLORS.small, italic: true }],
   ];
   songs.forEach((song, k) => {
     const c = Math.floor(k / rows), r = k % rows;
@@ -93,7 +96,7 @@ function indexSlide(songs, name) {
     shapes.push([`Canción ${k + 1}`, { x: M + c * (colW + 0.3 * EMU), y: top + r * (rowH + gap), w: colW, h: rowH }, label,
       { size, color: COLORS.now, link: 'song:' + k, fill: '1B1D29', line: '3A3F52', align: 'l' }]);
   });
-  return slideXml(shapes, null, { back: false });
+  return slideXml(shapes, null, { back: false, click: false });
 }
 
 const M = 0.4 * EMU;                     // margen lateral
@@ -102,10 +105,12 @@ const box = (y, h) => ({ x: M, y, w: W - 2 * M, h });
 function titleSlide(song, pos, total) {
   return slideXml([
     ['Canción', box(0.9 * EMU, 0.6 * EMU), `Canción ${pos} de ${total}`, { size: 2400, color: COLORS.small }],
-    ['Título', box(2.0 * EMU, 2.2 * EMU), song.title || 'Sin título', { size: fitSize(song.title || '', true), color: COLORS.title, bold: true }],
-    ['Artista', box(4.2 * EMU, 0.9 * EMU), song.artist || '', { size: 3200, color: COLORS.now }],
-    ['Primer verso', box(5.6 * EMU, 1.2 * EMU), song.lines[0] ? '♪ ' + song.lines[0] : '', { size: fitSize(song.lines[0] || '', false), color: COLORS.next, italic: true }],
-  ], null);
+    ['Título', box(1.6 * EMU, 2.0 * EMU), song.title || 'Sin título', { size: fitSize(song.title || '', true), color: COLORS.title, bold: true }],
+    ['Artista', box(3.6 * EMU, 0.8 * EMU), song.artist || '', { size: 3200, color: COLORS.now }],
+    ['Primer verso', box(4.45 * EMU, 0.9 * EMU), song.lines[0] ? '♪ ' + song.lines[0] : '', { size: fitSize(song.lines[0] || '', false), color: COLORS.next, italic: true }],
+    // Se pulsa cuando arranca la banda. Tocar en otro lado no avanza.
+    ['Empezar', { x: (W - 4.2 * EMU) / 2, y: 5.55 * EMU, w: 4.2 * EMU, h: 1.0 * EMU }, '►  Empezar', { size: 4000, color: COLORS.bg, bold: true, link: 'next', fill: COLORS.title }],
+  ], null, { click: false });
 }
 function verseSlide(song, now, next, advMs, foot) {
   return slideXml([
